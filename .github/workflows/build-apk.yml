@@ -23,12 +23,20 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Copiar proyecto web a www y preparar Capacitor
+      - name: Preparar carpeta web y Capacitor
         run: |
           rm -rf www
           mkdir -p www
-          cp -r . www/
-          rm -rf www/.github www/.git www/node_modules www/android
+          WEB_SRC="."
+          if [ ! -f "index.html" ]; then
+            FOUND_HTML=$(find . -maxdepth 3 -name "index.html" -not -path "./node_modules/*" -not -path "./android/*" | head -n 1)
+            if [ -n "$FOUND_HTML" ]; then
+              WEB_SRC=$(dirname "$FOUND_HTML")
+            fi
+          fi
+          cp -r "$WEB_SRC"/* www/ 2>/dev/null || true
+          cp -r "$WEB_SRC"/.[!.]* www/ 2>/dev/null || true
+          rm -rf www/.github www/.git www/node_modules www/android www/www
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "Suite Medica MP4404" "com.drnavarrete.suitemedica" --web-dir="www"
