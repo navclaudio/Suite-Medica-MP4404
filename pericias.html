@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pericias médico-legales · Daño corporal</title>
+<style>
+:root{--n:#14304f;--g:#b69667;--bg:#f3f5f8;--t:#1c2733;--m:#5b6b7b;--bd:#cfd6e0}
+*{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--n);color:#fff;padding:10px 12px;position:sticky;top:0;z-index:5}header a{color:#cfe0f2;font-size:13px}
+main{padding:10px;max-width:880px;margin:auto}
+.c{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
+details.c>summary{font-weight:700;cursor:pointer;color:var(--n)}
+h2{font-size:16px;margin:0 0 6px;color:var(--n)}.sm{font-size:12.5px;color:var(--m)}
+label{display:block;font-size:12.5px;color:var(--m);margin:6px 0 2px}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:64px}input[type=checkbox]{width:auto}
+button,.btn{background:var(--n);color:#fff;border:0;border-radius:8px;padding:9px 12px;font:inherit;cursor:pointer}
+button.o,.btn.o{background:#fff;color:var(--n);border:1px solid var(--n)}
+.r{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.r>*{flex:1 1 130px}.r>button{flex:0 0 auto}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.sec{border:1px solid var(--bd);border-radius:10px;padding:8px;margin:8px 0;background:#fbfcfe}
+.big{font-size:26px;font-weight:800;color:var(--n)}.ok{color:#0a7a3d;font-weight:700}.al{color:#b42318;font-weight:700}
+.st{font-family:ui-monospace,monospace;font-size:12.5px;background:#f6f8fb;border-left:3px solid var(--g);padding:6px 8px;margin:4px 0;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--bd);padding:4px;text-align:left}
+.ang{font-size:40px;font-weight:800;text-align:center;color:var(--n)}
+.rk{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:2px 10px}.rk label{display:flex;gap:6px;align-items:center;margin:2px 0;color:var(--t);font-size:13px}
+</style></head><body>
+<div id="lg" class="c" hidden style="max-width:380px;margin:40px auto"><h2>Pericias médico-legales</h2><p class="sm">Ingresá con tu usuario de director médico.</p>
+<input id="em" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Clave" autocomplete="current-password" style="margin-top:6px"><button onclick="login()" style="margin-top:8px">Entrar</button><p id="le" class="al"></p></div>
+
+<div id="app" hidden>
+<header><b>⚖️ Pericias · Informe de daño corporal</b> &nbsp; <a href="index.html">← Salud Ocupacional</a>
+<div class="r" style="margin-top:6px"><button class="o" onclick="nuevo()">Nuevo</button><button onclick="guardar()">Guardar</button><button class="o" onclick="listar()">Abrir</button><button class="o" onclick="bajar()">Descargar copia</button><label class="btn o" style="margin:0;text-align:center">Abrir archivo<input type="file" accept=".json" hidden onchange="abrirArchivo(this)"></label></div>
+<div id="estado" class="sm" style="color:#cfe0f2"></div></header>
+<main>
+<div id="lista"></div>
+
+<details class="c" open><summary>1. Caso y marco normativo</summary>
+<div class="g2"><div><label>Régimen / baremo</label><select data-k="regimen" id="regimen" onchange="regAviso()"><option value="art549">ART · Decreto 549/2025 (Tabla vigente desde 02/02/2026)</option><option value="art659">ART · Decreto 659/96 (baremo anterior)</option><option value="civil">No ART · daño civil (capacidad restante)</option><option value="prev">Previsional (invalidez)</option></select></div>
+<div><label>Tipo de contingencia</label><select data-k="tipo"><option>Accidente de trabajo</option><option>Accidente in itinere</option><option>Enfermedad profesional (listada)</option><option>Enfermedad no listada</option><option>Accidente (no laboral)</option><option>Otra</option></select></div>
+<div><label>ART / aseguradora / demandado</label><input data-k="art"></div><div><label>N° de siniestro / denuncia</label><input data-k="siniestro"></div>
+<div><label>Fecha del siniestro</label><input type="date" data-k="f_sin" onchange="regAviso()"></div><div><label>Primera manifestación invalidante</label><input type="date" data-k="f_man" onchange="regAviso()"></div>
+<div><label>Fecha del examen</label><input type="date" data-k="f_exam"></div><div><label>Expediente / carátula</label><input data-k="exp"></div>
+<div><label>Juzgado / Comisión Médica / Tribunal</label><input data-k="org"></div><div><label>Designado / solicitado por</label><input data-k="solicitante"></div></div>
+<label>Puntos de pericia / objeto</label><textarea data-k="objeto"></textarea><div id="aviso" class="sm"></div></details>
+
+<details class="c"><summary>2. Examinado, puesto de trabajo y riesgos laborales</summary>
+<div class="g2"><div><label>Apellido y nombre</label><input data-k="nombre"></div><div><label>DNI</label><input data-k="dni" inputmode="numeric"></div>
+<div><label>Fecha de nacimiento</label><input type="date" data-k="nac"></div><div><label>Edad al examen</label><input id="edad" readonly></div>
+<div><label>Sexo</label><select data-k="sexo"><option></option><option>Masculino</option><option>Femenino</option></select></div><div><label>Domicilio</label><input data-k="domicilio"></div>
+<div><label>Nivel de estudios</label><input data-k="estudios"></div><div><label>Teléfono / WhatsApp</label><input type="tel" data-k="tel"></div></div>
+<h2 style="margin-top:10px">Puesto de trabajo</h2>
+<div class="g2"><div><label>Empresa / empleador</label><input data-k="empresa"></div><div><label>Puesto / tarea habitual</label><input data-k="puesto"></div><div><label>Jornada y turnos</label><input data-k="jornada"></div><div><label>Antigüedad en el puesto</label><input data-k="antig"></div></div>
+<label>Descripción de las tareas</label><textarea data-k="tareas"></textarea>
+<label>Riesgos laborales identificados</label><div class="rk" id="riesgos"></div>
+<label>Exposición (intensidad, tiempo) y elementos de protección</label><textarea data-k="exposicion"></textarea></details>
+
+<details class="c"><summary>3. Antecedentes, relato y examen</summary>
+<label>Relato del hecho / mecanismo lesional</label><textarea data-k="hecho"></textarea>
+<label>Antecedentes personales y patológicos</label><textarea data-k="ant_pers"></textarea>
+<label>Antecedentes laborales y siniestros previos / preexistencias</label><textarea data-k="ant_lab"></textarea>
+<label>Examen físico general y por regiones</label><textarea data-k="examen" style="min-height:110px"></textarea>
+<label>Estudios complementarios y documentación analizada</label><textarea data-k="estud"></textarea>
+<label>Diagnósticos</label><textarea data-k="dx"></textarea><label>Tratamiento y evolución</label><textarea data-k="trat"></textarea>
+<label>Consolidación del daño</label><select data-k="consol"><option></option><option>Daño consolidado (secuelas permanentes)</option><option>Daño no consolidado</option></select></details>
+
+<details class="c"><summary>4. Goniometría con el celular (inclinómetro y brújula)</summary>
+<p class="sm">Posición neutra (0°): de pie, mirada al frente, brazos al costado, pulgares adelante, miembros inferiores en extensión. Apoyá el celular sobre el segmento alineado con su eje, tocá <b>Cero</b> en posición neutra, llevá el miembro al máximo movimiento activo y tocá <b>Fijar</b>. Es una medición orientativa (sensor inercial del teléfono): confirmala con goniómetro cuando el caso lo requiera. El Anexo del Decreto 549/2025 indica usar goniometría solo si la secuela no está contemplada en otras tablas.</p>
+<div class="g2"><div><label>Articulación y movimiento</label><select id="g_m"></select></div><div><label>Lado</label><select id="g_l"><option>Derecho</option><option>Izquierdo</option><option>No aplica</option></select></div>
+<div><label>Eje del sensor</label><select id="g_e"><option value="beta">Inclinación adelante-atrás</option><option value="gamma">Inclinación lateral</option><option value="rot">Brújula (rotación en plano horizontal)</option></select></div></div>
+<div class="r" style="margin-top:6px"><button onclick="gStart()">Activar sensor</button><button class="o" onclick="gZero()">Cero</button><button class="o" onclick="gFix()">Fijar</button><button class="o" onclick="gStop()">Parar</button></div>
+<div class="ang" id="g_a">—</div><div class="sm" id="g_s"></div>
+<label>O cargar el valor a mano (grados)</label><div class="r"><input id="g_h" type="number" step="1"><button class="o" onclick="gManual()">Agregar</button></div>
+<div id="g_t"></div></details>
+
+<details class="c" open><summary>5. Valoración de la incapacidad y cálculo</summary>
+<p class="sm">Cargá cada secuela con el <b>porcentaje puro que indica la Tabla</b> del baremo elegido (no se incluyen aquí los valores de las tablas: tomalos del Anexo oficial). El programa aplica las reglas de combinación y muestra cada paso.</p>
+<div id="sec"></div><div class="r"><button class="o" onclick="secAdd()">+ Secuela</button><select id="bibSel" onchange="bibAdd(this)"></select></div>
+<div class="g2" style="margin-top:8px"><div><label>Preexistencia total del trabajador, con factores (%)</label><input data-k="preexP" type="number" step="0.01"></div>
+<div><label>Tipo de actividad: dificultad para tareas habituales</label><select data-k="dif" id="dif"><option value="0">Ninguna (0%)</option><option value="5">Leve (5%)</option><option value="10">Intermedia (10%)</option><option value="20">Alta (20%)</option><option value="m">Otro valor (manual)</option></select></div>
+<div id="difM" hidden><label>Dificultad: valor manual (%)</label><input data-k="difM" type="number" step="0.01"></div>
+<div><label>Reubicación laboral (%) según Tabla</label><input data-k="reub" type="number" step="0.01"></div>
+<div><label>Factor edad (%) según Tabla</label><input data-k="edadF" type="number" step="0.01"></div></div>
+<div id="res" style="margin-top:10px"></div></details>
+
+<details class="c"><summary>6. Informe, firma y envío</summary>
+<div class="g2"><div><label>Perito / médico firmante</label><input data-k="pn"></div><div><label>Matrícula</label><input data-k="pm"></div><div><label>Especialidad</label><input data-k="pe" placeholder="Médico laboral"></div><div><label>Email del perito</label><input data-k="pc"></div></div>
+<label>Conclusiones (se completan solas; podés editarlas)</label><textarea data-k="concl" id="concl" style="min-height:90px"></textarea>
+<div class="r"><button class="o" onclick="conclAuto()">Regenerar conclusiones</button></div>
+<label>Leyendas legales (copiar y pegar al informe)</label><textarea data-k="ley" id="ley" style="min-height:160px"></textarea>
+<div class="r"><button class="o" onclick="leyAuto()">Generar leyendas según el régimen</button><button class="o" onclick="copiar('ley')">Copiar leyendas</button></div>
+<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-k="firma" id="firma" checked> Incluir mi firma (imagen) al imprimir</label>
+<div class="r" style="margin-top:8px"><button onclick="rep('print')">Imprimir / PDF</button><button class="o" onclick="rep('word')">Editable (Word)</button><button class="o" onclick="rep('mail')">Email</button><button class="o" onclick="wa()">WhatsApp</button></div>
+<p class="sm">El informe lleva datos de salud: por email o WhatsApp se envía solo un aviso; el documento se descarga y lo adjuntás vos.</p></details>
+
+<details class="c"><summary>7. Normativa y jurisprudencia consultada</summary><div id="norm" class="sm"></div></details>
+</main></div>
+
+<script>
+const U='https://pakgvxhfuafcdhbnrsjj.supabase.co',K='sb_publishable_9cgRC4PmvQXPF1duU_7E3g_Xc4slKU9',$=i=>document.getElementById(i);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S=null,ME=null,D={},TID=null;try{S=JSON.parse(sessionStorage.getItem('s'))}catch(e){}
+const sv=j=>{S={at:j.access_token,rt:j.refresh_token,exp:Date.now()+j.expires_in*1000};sessionStorage.setItem('s',JSON.stringify(S))};
+const sub=()=>JSON.parse(atob(S.at.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub;
+function out(){sessionStorage.clear();location.reload()}
+async function tok(){if(!S)throw new Error('Sesión vencida');if(Date.now()>S.exp-60000){const r=await fetch(U+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:K,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:S.rt})});if(!r.ok){out();throw new Error('Sesión vencida')}sv(await r.json())}return S.at}
+async function api(p,o={}){const r=await fetch(U+'/rest/v1/'+p,{method:o.m||'GET',headers:{apikey:K,Authorization:'Bearer '+await tok(),'Content-Type':'application/json',Prefer:o.pref||'return=representation'},body:o.b?JSON.stringify(o.b):undefined}),x=await r.text();if(!r.ok){let m=x;try{m=JSON.parse(x).message}catch(e){}throw new Error(m||x)}return x?JSON.parse(x):null}
+async function login(){const r=await fetch(U+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:K,'Content-Type':'application/json'},body:JSON.stringify({email:$('em').value.trim(),password:$('pw').value})}),j=await r.json().catch(()=>({}));if(!r.ok){$('le').textContent='Email o clave incorrectos';return}sv(j);$('pw').value='';start()}
+const num=v=>{const x=parseFloat(String(v==null?'':v).replace(',','.'));return isNaN(x)?0:x},f2=x=>(Math.round(x*100)/100).toFixed(2).replace('.',','),R2=x=>Math.round(x*100)/100;
+const gp=(o,p)=>p.split('.').reduce((a,k)=>a==null?undefined:a[k],o);
+function sp(o,p,v){const a=p.split('.');let c=o;a.slice(0,-1).forEach(k=>{c[k]=c[k]||{};c=c[k]});c[a[a.length-1]]=v}
+
+/* ============ CÁLCULO (criterios del Decreto 549/2025, Anexo I) ============ */
+const CAPS={MS:[['mano',50,'Mano y/o muñeca'],['antebrazo',55,'+ Antebrazo'],['codo',60,'+ Codo y/o brazo'],['cintura',66,'+ Cintura escapular']],MI:[['pie',35,'Pie y/o tobillo'],['pierna',40,'+ Pierna'],['rodilla',55,'+ Rodilla'],['muslo',70,'+ Muslo, cadera y/o hemipelvis']]};
+const GRP={CR:'Capacidad restante (secuela independiente)','MS-D':'Miembro superior derecho','MS-I':'Miembro superior izquierdo','MI-D':'Miembro inferior derecho','MI-I':'Miembro inferior izquierdo',COL:'Columna vertebral'};
+const SEC={MS:[['mano','Mano / muñeca'],['antebrazo','Antebrazo'],['codo','Codo / brazo'],['cintura','Cintura escapular']],MI:[['pie','Pie / tobillo'],['pierna','Pierna'],['rodilla','Rodilla'],['muslo','Muslo / cadera / hemipelvis']],COL:[['cervical','Cervical'],['dorsolumbar','Dorsolumbar'],['sacro','Sacrococcígeo']]};
+function calcP(d){
+ const reg=d.regimen||'art549',art=reg==='art549'||reg==='art659',st=[],items=[];
+ const S2=(d.sec||[]).map(s=>({d:s.d||'Secuela',g:art?(s.g||'CR'):'CR',s:s.s,p:num(s.p),pre:num(s.pre)})).filter(s=>s.p>0);
+ S2.forEach(s=>{s.net=Math.max(0,s.p-s.pre);if(s.pre>0)st.push('Secuela "'+s.d+'": '+f2(s.p)+'% − preexistente en la misma zona '+f2(s.pre)+'% = '+f2(s.net)+'%')});
+ const gr={};S2.forEach(s=>{(gr[s.g]=gr[s.g]||[]).push(s)});
+ Object.keys(gr).forEach(g=>{const L=gr[g];
+  if(g==='CR'){L.forEach(s=>items.push({n:s.d,v:s.net}));return}
+  if(g==='COL'){let tot=0,tx=[];[['cervical',40],['dorsolumbar',60],['sacro',null]].forEach(c=>{const sm=L.filter(s=>(s.s||'cervical')===c[0]).reduce((a,s)=>a+s.net,0);if(!sm)return;const v=c[1]==null?sm:Math.min(sm,c[1]);tx.push(c[0]+' '+f2(sm)+'%'+(c[1]!=null&&sm>c[1]?' (tope '+c[1]+'%) → '+f2(v)+'%':''));tot+=v});
+   st.push('Columna vertebral, suma aritmética por sector: '+tx.join(' + ')+' = '+f2(tot)+'%');items.push({n:'Columna vertebral',v:tot});return}
+  const k=g.slice(0,2),lado=g.slice(-1)==='D'?'derecho':'izquierdo';let acc=0,tx=[];
+  CAPS[k].forEach(c=>{const sm=L.filter(s=>(s.s||CAPS[k][0][0])===c[0]).reduce((a,s)=>a+s.net,0);if(!sm&&!acc)return;const raw=acc+sm,v=Math.min(raw,c[1]);tx.push(c[2]+': '+f2(raw)+'%'+(raw>c[1]?' (tope '+c[1]+'%) → '+f2(v)+'%':''));acc=v});
+  st.push((k==='MS'?'Miembro superior ':'Miembro inferior ')+lado+', suma aritmética con topes por sector → '+tx.join(' | ')+' = '+f2(acc)+'%');
+  items.push({n:(k==='MS'?'Miembro superior ':'Miembro inferior ')+lado,v:acc})});
+ const ord=items.filter(i=>i.v>0).sort((a,b)=>b.v-a.v);let rem=100,tot=0;
+ if(ord.length>1)st.push('Capacidad restante (Balthazard): se parte de la mayor y cada una se calcula sobre la capacidad que queda.');
+ ord.forEach((i,ix)=>{const inc=rem*i.v/100;st.push((ix===0?'':'')+i.n+': '+f2(i.v)+'% sobre '+f2(rem)+'% de capacidad = '+f2(inc)+'%');tot+=inc;rem-=inc;i.inc=inc});
+ const I=R2(tot);
+ let dif=d.dif==='m'?num(d.difM):num(d.dif);const F=dif+num(d.reub)+num(d.edadF);
+ const inc2=I*F/100;let fin0=I+inc2;
+ st.push('Incapacidad por secuelas (sin factores): '+f2(I)+'%');
+ st.push('Factores de ponderación: dificultad '+f2(dif)+'% + reubicación '+f2(num(d.reub))+'% + edad '+f2(num(d.edadF))+'% = '+f2(F)+'%  → incremento '+f2(I)+'% × '+f2(F)+'% = '+f2(inc2)+'%  → '+f2(fin0)+'%');
+ let fin=fin0,nota='';
+ if(art){if(I<66&&fin0>=66){fin=65.99;nota='Con factores se llega a 66% o más siendo parcial: el máximo es 65,99%.'}else if(I>=66&&fin0>100){fin=100;nota='Incapacidad total: el máximo es 100%.'}}
+ if(nota)st.push(nota);
+ const pre=num(d.preexP);let final=fin;
+ if(pre>0){final=fin*(100-pre)/100;st.push('Preexistencia '+f2(pre)+'% → capacidad restante '+f2(100-pre)+'%: '+f2(fin)+'% × '+f2(100-pre)+' / 100 = '+f2(final)+'%')}
+ final=R2(final);
+ const lim=(reg==='art549'||reg==='art659'||reg==='prev')?66:null;
+ const clase=!ord.length?'Sin incapacidad cuantificada':(final>=66?'TOTAL (66% o más)':'PARCIAL (menor al 66%)');
+ return{items:ord,I,F,dif,fin0:R2(fin0),final,restante:R2(100-final),clase,pre,st,nota,reg}}
+
+/* ============ INTERFAZ ============ */
+const RISK=['Ruido','Vibraciones','Temperaturas extremas','Radiaciones','Polvos / fibras','Solventes / químicos','Gases / vapores','Agentes biológicos','Levantamiento de cargas','Movimientos repetitivos','Posturas forzadas','Trabajo en altura','Riesgo eléctrico','Máquinas / atrapamiento','Tránsito / manejo','Estrés / turnos / violencia laboral'];
+const ROM=[['Hombro','Flexión',180],['Hombro','Extensión',60],['Hombro','Abducción',180],['Hombro','Aducción',50],['Hombro','Rotación interna',70],['Hombro','Rotación externa',90],['Codo','Flexión',150],['Codo','Extensión',0],['Codo','Pronación',80],['Codo','Supinación',80],['Muñeca','Flexión',80],['Muñeca','Extensión',70],['Muñeca','Desviación radial',20],['Muñeca','Desviación cubital',30],['Cadera','Flexión',120],['Cadera','Extensión',30],['Cadera','Abducción',45],['Cadera','Aducción',30],['Cadera','Rotación interna',45],['Cadera','Rotación externa',45],['Rodilla','Flexión',135],['Rodilla','Extensión',0],['Tobillo','Dorsiflexión',20],['Tobillo','Flexión plantar',50],['Pie','Inversión',35],['Pie','Eversión',15],['Columna cervical','Flexión',45],['Columna cervical','Extensión',45],['Columna cervical','Inclinación lateral',45],['Columna cervical','Rotación',60],['Columna dorsolumbar','Flexión',60],['Columna dorsolumbar','Extensión',25],['Columna dorsolumbar','Inclinación lateral',25],['Columna dorsolumbar','Rotación',30]];
+function nuevoD(){return{regimen:'art549',tipo:'Accidente de trabajo',sec:[],gon:[],riesgos:[],dif:'0',firma:true,f_exam:new Date().toLocaleDateString('sv-SE')}}
+function perito(){try{return JSON.parse(localStorage.getItem('pr_perito')||'{}')}catch(e){return{}}}
+function nuevo(){if(TID!==null||Object.keys(D).length>6){if(!confirm('¿Empezar un caso nuevo? Lo no guardado se pierde.'))return}D=nuevoD();const p=perito();if(p.pn){D.pn=p.pn;D.pm=p.pm;D.pe=p.pe;D.pc=p.pc}TID=null;poblar();$('estado').textContent='Caso nuevo sin guardar'}
+function poblar(){document.querySelectorAll('[data-k]').forEach(e=>{const v=gp(D,e.dataset.k);if(e.type==='checkbox')e.checked=!!v;else e.value=v==null?'':v});
+ document.querySelectorAll('[data-r]').forEach(e=>e.checked=(D.riesgos||[]).indexOf(e.dataset.r)>=0);edad();difToggle();secRender();gRender();recalc();regAviso()}
+document.addEventListener('input',ev);document.addEventListener('change',ev);
+function ev(e){const t=e.target;if(t.dataset&&t.dataset.k){sp(D,t.dataset.k,t.type==='checkbox'?t.checked:t.value);if(t.dataset.k==='nac'||t.dataset.k==='f_exam')edad();if(t.dataset.k==='dif')difToggle();if(['pn','pm','pe','pc'].indexOf(t.dataset.k)>=0)localStorage.setItem('pr_perito',JSON.stringify({pn:D.pn,pm:D.pm,pe:D.pe,pc:D.pc}));recalc()}
+ if(t.dataset&&t.dataset.r!==undefined){D.riesgos=Array.from(document.querySelectorAll('[data-r]')).filter(x=>x.checked).map(x=>x.dataset.r)}}
+function edad(){const n=D.nac,f=D.f_exam||new Date().toLocaleDateString('sv-SE');if(!n){$('edad').value='';return}const a=new Date(n),b=new Date(f);let e=b.getFullYear()-a.getFullYear();if(b.getMonth()<a.getMonth()||(b.getMonth()===a.getMonth()&&b.getDate()<a.getDate()))e--;$('edad').value=e+' años'}
+function difToggle(){$('difM').hidden=$('dif').value!=='m'}
+function regAviso(){const r=$('regimen').value,fs=D.f_sin||D.f_man,a=$('aviso');let h='';
+ if(r==='art549')h='Decreto 549/2025: sustituyó el Anexo I del Decreto 659/96; rige desde el 02/02/2026 y su art. 3 lo manda aplicar a toda valoración aún no dictada.';
+ if(r==='art659')h='Decreto 659/96: el cálculo de esta página aplica el mismo método general (capacidad restante y factores); los topes por región y los rangos de factores del baremo anterior pueden diferir: verificalos contra su Anexo.';
+ if(fs&&fs<'2026-02-02'&&(r==='art549'||r==='art659'))h+='<br><b class="al">Atención:</b> el hecho es anterior al 02/02/2026. Hay fallos que declaran inaplicable o inconstitucional el art. 3 del Decreto 549/2025 y aplican el baremo vigente al siniestro (659/96); otros aplican el nuevo baremo. Seguí lo que ordene el juzgado o la Comisión Médica.';
+ a.innerHTML=h}
+(function init(){$('riesgos').innerHTML=RISK.map(r=>'<label><input type="checkbox" data-r="'+esc(r)+'"> '+esc(r)+'</label>').join('');
+ $('g_m').innerHTML=ROM.map((r,i)=>'<option value="'+i+'">'+esc(r[0]+' · '+r[1]+' (ref. '+r[2]+'°)')+'</option>').join('')})();
+
+/* secuelas */
+function bib(){try{return JSON.parse(localStorage.getItem('pr_bib')||'[]')}catch(e){return[]}}
+function bibRender(){$('bibSel').innerHTML='<option value="">+ Agregar de mi biblioteca…</option>'+bib().map((b,i)=>'<option value="'+i+'">'+esc(b.d)+' ('+f2(num(b.p))+'%)</option>').join('')}
+function bibAdd(s){if(s.value==='')return;const b=bib()[+s.value];if(b){D.sec.push(Object.assign({pre:0},b));secRender();recalc()}s.value=''}
+function bibSave(i){const s=D.sec[i];if(!s||!s.d)return;const b=bib();b.push({d:s.d,cap:s.cap,g:s.g,s:s.s,p:s.p});localStorage.setItem('pr_bib',JSON.stringify(b));bibRender();alert('Guardada en tu biblioteca de secuelas (en este equipo).')}
+function secAdd(){D.sec=D.sec||[];D.sec.push({d:'',cap:'',g:'CR',s:'',p:'',pre:''});secRender()}
+function secDel(i){D.sec.splice(i,1);secRender();recalc()}
+function secSet(i,k,v,q){if(!D.sec[i])return;D.sec[i][k]=v;if(k==='g')D.sec[i].s='';if(!q)secRender();recalc()}
+function secRender(){bibRender();$('sec').innerHTML=(D.sec||[]).map((s,i)=>{const gk=(s.g||'CR').slice(0,2),op=gk==='MS'||gk==='MI'?SEC[gk]:gk==='CO'?SEC.COL:null;
+ return '<div class="sec"><label>Secuela (descripción)</label><input value="'+esc(s.d)+'" oninput="secSet('+i+',\'d\',this.value,1)"><label>Capítulo / tabla del baremo</label><input value="'+esc(s.cap)+'" oninput="secSet('+i+',\'cap\',this.value,1)" placeholder="Ej.: Osteoarticular · Miembro superior · Tabla 2">'
+ +'<div class="g2"><div><label>Cómo se combina</label><select onchange="secSet('+i+',\'g\',this.value)">'+Object.keys(GRP).map(g=>'<option value="'+g+'"'+(g===(s.g||'CR')?' selected':'')+'>'+GRP[g]+'</option>').join('')+'</select></div>'
+ +(op?'<div><label>Sector</label><select onchange="secSet('+i+',\'s\',this.value,1)">'+op.map(o=>'<option value="'+o[0]+'"'+(o[0]===(s.s||op[0][0])?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>':'')
+ +'<div><label>% puro según Tabla</label><input type="number" step="0.01" value="'+esc(s.p)+'" oninput="secSet('+i+',\'p\',this.value,1)"></div><div><label>% preexistente en la misma zona</label><input type="number" step="0.01" value="'+esc(s.pre)+'" oninput="secSet('+i+',\'pre\',this.value,1)"></div></div>'
+ +'<div class="r" style="margin-top:6px"><button class="o" onclick="bibSave('+i+')">Guardar en mi biblioteca</button><button class="o" onclick="secDel('+i+')">Quitar</button></div></div>'}).join('')||'<p class="sm">Todavía no cargaste secuelas.</p>'}
+function recalc(){const c=calcP(D);D._c=null;const r=$('res');
+ r.innerHTML='<div class="sec"><div class="sm">Incapacidad laboral permanente</div><div class="big">'+f2(c.final)+'%</div><div>'+esc(c.clase)+' · capacidad restante '+f2(c.restante)+'%</div></div><h2>Cómo se calculó</h2>'+(c.st.length?c.st.map(x=>'<div class="st">'+esc(x)+'</div>').join(''):'<p class="sm">Cargá al menos una secuela con su porcentaje.</p>');
+ if(!D.concl||D._ca)conclAuto(true);return c}
+function conclAuto(q){const c=calcP(D);D._ca=true;const t=c.items.length?'Del examen clínico y de la documentación analizada surge que el/la examinado/a presenta secuelas permanentes que determinan una incapacidad laboral permanente '+(c.final>=66?'TOTAL':'PARCIAL')+' del '+f2(c.final)+'% de la total obrera ('+(c.fin0!==c.I?'incapacidad por secuelas '+f2(c.I)+'%, con factores de ponderación '+f2(c.F)+'%':'incapacidad por secuelas '+f2(c.I)+'%')+(c.pre>0?', considerando una preexistencia del '+f2(c.pre)+'%':'')+'), con una capacidad restante del '+f2(c.restante)+'%.':'';
+ D.concl=t;if($('concl'))$('concl').value=t;if(!q)alert('Conclusiones regeneradas.')}
+document.addEventListener('input',e=>{if(e.target&&e.target.id==='concl')D._ca=false});
+
+/* goniometría con sensores */
+let GS={on:false,raw:null,ref:0,ang:null,ok:false};
+const norm=a=>{a=((a+180)%360+360)%360-180;return a};
+async function gStart(){try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted'){alert('Permití el acceso a los sensores de movimiento.');return}}
+ removeEventListener('deviceorientation',gOri,true);addEventListener('deviceorientation',gOri,true);addEventListener('deviceorientationabsolute',gOri,true);GS.on=true;GS.ok=false;$('g_s').textContent='Esperando datos del sensor… Si no aparece ningún valor, tu navegador o equipo no tiene el sensor disponible: cargá el valor a mano.';setTimeout(()=>{if(!GS.ok)$('g_s').textContent='Sin datos del sensor. Usá Chrome en el celular (con HTTPS) o cargá el valor a mano.'},2500)}catch(e){alert('No se pudo activar el sensor: '+e.message)}}
+function gRead(e){const m=$('g_e').value;if(m==='beta')return e.beta;if(m==='gamma')return e.gamma;return e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.alpha==null?null:360-e.alpha)}
+function gOri(e){const v=gRead(e);if(v==null)return;GS.ok=true;GS.raw=GS.raw==null?v:(Math.abs(norm(v-GS.raw))>90?v:GS.raw+0.35*norm(v-GS.raw));GS.ang=norm(GS.raw-GS.ref);$('g_a').textContent=Math.round(Math.abs(GS.ang))+'°';$('g_s').textContent='Lectura relativa al cero: '+GS.ang.toFixed(1)+'° · eje: '+$('g_e').selectedOptions[0].text}
+function gZero(){if(GS.raw==null){alert('Primero activá el sensor');return}GS.ref=GS.raw;GS.ang=0;$('g_a').textContent='0°'}
+function gStop(){removeEventListener('deviceorientation',gOri,true);removeEventListener('deviceorientationabsolute',gOri,true);GS.on=false;GS.raw=null}
+function gFix(){if(GS.ang==null){alert('No hay medición');return}gAdd(Math.round(Math.abs(GS.ang)))}
+function gManual(){const v=num($('g_h').value);if($('g_h').value==='')return;gAdd(Math.round(Math.abs(v)));$('g_h').value=''}
+function gAdd(v){const m=ROM[+$('g_m').value];D.gon=D.gon||[];D.gon.push({art:m[0],mov:m[1],lado:$('g_l').value,normal:m[2],med:v,pct:''});gRender()}
+function gSet(i,k,v){D.gon[i][k]=v}
+function gDel(i){D.gon.splice(i,1);gRender()}
+function gToSec(i){const g=D.gon[i];if(!g)return;const a=g.art,lado=g.lado==='Izquierdo'?'I':'D';let gr='CR',s='';
+ if(/^Hombro/.test(a)){gr='MS-'+lado;s='cintura'}else if(/^Codo/.test(a)){gr='MS-'+lado;s='codo'}else if(/^Muñeca/.test(a)){gr='MS-'+lado;s='mano'}
+ else if(/^Cadera/.test(a)){gr='MI-'+lado;s='muslo'}else if(/^Rodilla/.test(a)){gr='MI-'+lado;s='rodilla'}else if(/^(Tobillo|Pie)/.test(a)){gr='MI-'+lado;s='pie'}
+ else if(/cervical/.test(a)){gr='COL';s='cervical'}else if(/dorsolumbar/.test(a)){gr='COL';s='dorsolumbar'}
+ D.sec.push({d:'Limitación de '+g.mov.toLowerCase()+' de '+a.toLowerCase()+(g.lado!=='No aplica'?' '+g.lado.toLowerCase():'')+': '+g.med+'° (referencia '+g.normal+'°)',cap:'Goniometría (Tabla de goniometría del Anexo)',g:gr,s:s,p:g.pct,pre:''});secRender();recalc();alert('Pasada a secuelas. Verificá el grupo y el %.')}
+function gRender(){const G=D.gon||[];$('g_t').innerHTML=G.length?'<table><tr><th>Movimiento</th><th>Ref.°</th><th>Medido°</th><th>Déficit</th><th>% de la Tabla</th><th></th></tr>'+G.map((g,i)=>{const d=g.normal-g.med;return '<tr><td>'+esc(g.art+' · '+g.mov+(g.lado!=='No aplica'?' '+g.lado:''))+'</td><td>'+g.normal+'</td><td>'+g.med+'</td><td>'+d+'°'+(g.normal>0?' ('+Math.round(d/g.normal*100)+'%)':'')+'</td><td><input type="number" step="0.01" value="'+esc(g.pct)+'" oninput="gSet('+i+',\'pct\',this.value)" style="width:80px"></td><td><button class="o" onclick="gToSec('+i+')">A secuelas</button><button class="o" onclick="gDel('+i+')">✕</button></td></tr>'}).join('')+'</table>':'<p class="sm">Sin mediciones.</p>'}
+
+/* leyendas */
+function leyAuto(){const r=D.regimen||'art549',L=[];
+ if(r==='art549'||r==='art659'){L.push('La valoración del daño se efectúa conforme a la Tabla de Evaluación de Incapacidades Laborales aprobada por el Decreto 659/96 (Anexo I), '+(r==='art549'?'sustituido por el Decreto 549/2025, vigente desde el 02/02/2026, ':'')+'de aplicación obligatoria en virtud del art. 8°, apartado 3, de la Ley 24.557 y del art. 9° de la Ley 26.773.');
+  if(r==='art659')L.push('Se aplica el baremo del Decreto 659/96 por ser el vigente al momento del infortunio / de la primera manifestación invalidante, '+(D.org?'conforme lo dispuesto en '+D.org:'conforme lo dispuesto en la causa')+'. [Completar y verificar con lo ordenado en el expediente].');
+  L.push('Las secuelas derivadas de una misma contingencia se ponderaron mediante el método de la Capacidad Restante (fórmula de Balthazard), salvo los supuestos en que la Tabla establece expresamente la suma aritmética (columna vertebral y secuelas osteoarticulares y/o neurológicas de un mismo miembro y lateralidad, con los topes allí previstos).');
+  L.push('Una vez determinada la incapacidad según la Tabla, se incorporaron los factores de ponderación (tipo de actividad, posibilidades de reubicación laboral y edad), que se suman en un valor único que incrementa el porcentaje de incapacidad. Si la incapacidad parcial alcanza el 66% o más por aplicación de los factores, el valor máximo es 65,99%; si es total, el máximo es 100%.');
+  L.push('Los hallazgos articulares que reducen los arcos de movimiento se consideraron únicamente cuando cuentan con sustrato anatómico que los justifica. El dolor, por su carácter subjetivo, no se incluye en las tablas de ponderación.');
+  L.push('Para secuelas de enfermedades no listadas no contempladas en la Tabla corresponde aplicar las Normas del Baremo Previsional del Decreto 478/98 o el que lo reemplace.');}
+ if(r==='civil'){L.push('La incapacidad se determina como porcentaje de la total obrera, ponderando las secuelas físicas y psíquicas por el método de la Capacidad Restante (fórmula de Balthazard) y atendiendo a las circunstancias personales del examinado (edad, profesión, tareas habituales). La cuantificación indemnizatoria corresponde al órgano judicial (art. 1746 del Código Civil y Comercial). [Verificar la cita antes de firmar].')}
+ if(r==='prev'){L.push('La valoración se efectúa para determinar la disminución de la capacidad laborativa a efectos previsionales. [Completar con la norma aplicable al caso (Ley 24.241 y baremo previsional del Decreto 478/98) y verificar su texto vigente antes de firmar].')}
+ L.push('Las mediciones angulares se realizaron con inclinómetro/brújula del teléfono celular (sensor inercial) y/o goniómetro, partiendo de la posición neutra o posición cero. [Indicar instrumento utilizado].');
+ L.push('El presente informe se emite sobre la base del examen clínico del día '+(D.f_exam||'____')+', del interrogatorio y de la documentación aportada, y puede ser ampliado ante nueva información.');
+ D.ley=L.join('\n\n');$('ley').value=D.ley}
+function copiar(id){const t=$(id).value;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>alert('Copiado.'),()=>{$(id).select();document.execCommand('copy');alert('Copiado.')})}else{$(id).select();document.execCommand('copy');alert('Copiado.')}}
+
+/* informe */
+const CSS='@page{margin:14mm}body{font:12.5px/1.5 Georgia,serif;color:#111;margin:0}h1{font:700 18px Arial,sans-serif;color:#14304f;margin:0}h2{font:700 13px Arial,sans-serif;color:#14304f;border-bottom:1px solid #b69667;padding-bottom:3px;margin:14px 0 6px}.hd{border-bottom:3px solid #b69667;padding-bottom:8px;margin-bottom:8px}.sm{font:10.5px Arial,sans-serif;color:#555}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d7d2c8;padding:4px 6px;vertical-align:top;text-align:left}th{background:#f3efe7}p{margin:4px 0;white-space:pre-wrap}.res{border:2px solid #14304f;padding:8px;margin:8px 0}.fm{margin-top:34px;display:flex;justify-content:flex-end}.fm div{text-align:center;min-width:250px}.fm img{max-height:70px;display:block;margin:0 auto}.ln{border-top:1px solid #111;margin-top:6px;padding-top:4px;font:11px Arial,sans-serif}';
+function informeHtml(img){const c=calcP(D),T=(k,l)=>D[k]?'<tr><td width="34%"><b>'+l+'</b></td><td>'+esc(D[k])+'</td></tr>':'',P=(l,k)=>D[k]?'<h2>'+l+'</h2><p>'+esc(D[k])+'</p>':'';
+ const ed=$('edad').value,reg={art549:'ART · Decreto 549/2025',art659:'ART · Decreto 659/96',civil:'No ART · daño civil',prev:'Previsional'}[D.regimen]||'';
+ return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Informe de daño corporal</title><style>'+CSS+'</style></head><body><div class="hd"><h1>INFORME DE DAÑO CORPORAL · PERICIA MÉDICO-LEGAL</h1><div class="sm">'+esc((D.pn||'')+(D.pm?' · '+D.pm:'')+(D.pe?' · '+D.pe:''))+' · Emitido el '+new Date().toLocaleDateString('es-AR')+' · Documento con datos de salud: confidencial</div></div>'
+ +'<h2>Datos del caso</h2><table>'+T('exp','Expediente / carátula')+T('org','Organismo')+T('solicitante','Designado / solicitado por')+T('art','ART / aseguradora / demandado')+T('siniestro','Siniestro / denuncia')+T('tipo','Contingencia')+T('f_sin','Fecha del siniestro')+T('f_man','Primera manifestación invalidante')+T('f_exam','Fecha del examen')+'<tr><td><b>Régimen de valoración</b></td><td>'+esc(reg)+'</td></tr></table>'+P('Objeto de la pericia','objeto')
+ +'<h2>Datos del examinado</h2><table>'+T('nombre','Apellido y nombre')+T('dni','DNI')+(ed?'<tr><td><b>Edad al examen</b></td><td>'+esc(ed)+'</td></tr>':'')+T('sexo','Sexo')+T('domicilio','Domicilio')+T('estudios','Estudios')+'</table>'
+ +'<h2>Puesto de trabajo y riesgos laborales</h2><table>'+T('empresa','Empleador')+T('puesto','Puesto / tarea habitual')+T('jornada','Jornada')+T('antig','Antigüedad en el puesto')+(D.riesgos&&D.riesgos.length?'<tr><td><b>Riesgos identificados</b></td><td>'+esc(D.riesgos.join(', '))+'</td></tr>':'')+'</table>'+P('Tareas','tareas')+P('Exposición y protección','exposicion')
+ +P('Relato del hecho','hecho')+P('Antecedentes personales','ant_pers')+P('Antecedentes laborales y preexistencias','ant_lab')+P('Examen físico','examen')+P('Estudios complementarios y documentación','estud')+P('Diagnósticos','dx')+P('Tratamiento y evolución','trat')+(D.consol?'<p><b>Consolidación:</b> '+esc(D.consol)+'</p>':'')
+ +((D.gon&&D.gon.length)?'<h2>Goniometría</h2><table><tr><th>Movimiento</th><th>Referencia</th><th>Medido</th><th>Déficit</th></tr>'+D.gon.map(g=>'<tr><td>'+esc(g.art+' · '+g.mov+(g.lado!=='No aplica'?' '+g.lado:''))+'</td><td>'+g.normal+'°</td><td>'+g.med+'°</td><td>'+(g.normal-g.med)+'°</td></tr>').join('')+'</table>':'')
+ +'<h2>Valoración de la incapacidad</h2>'+(D.sec&&D.sec.length?'<table><tr><th>Secuela</th><th>Capítulo / tabla</th><th>Combinación</th><th>% puro</th><th>Preex.</th></tr>'+D.sec.filter(s=>num(s.p)>0).map(s=>'<tr><td>'+esc(s.d)+'</td><td>'+esc(s.cap)+'</td><td>'+esc(GRP[s.g||'CR'])+'</td><td>'+f2(num(s.p))+'%</td><td>'+(num(s.pre)?f2(num(s.pre))+'%':'')+'</td></tr>').join('')+'</table>':'')
+ +'<h2>Cálculo</h2>'+c.st.map(x=>'<p>• '+esc(x)+'</p>').join('')+'<div class="res"><b>Incapacidad laboral permanente: '+f2(c.final)+'% de la total obrera</b> · '+esc(c.clase)+' · Capacidad restante: '+f2(c.restante)+'%</div>'
+ +(D.concl?'<h2>Conclusiones</h2><p>'+esc(D.concl)+'</p>':'')+(D.ley?'<h2>Marco legal y metodológico</h2><p>'+esc(D.ley)+'</p>':'')
+ +'<div class="fm"><div>'+(img&&D.firma?'<img src="'+location.origin+'/firma.png" alt="" onerror="this.style.display=\'none\'">':'')+'<div class="ln">'+esc((D.pn||'')+(D.pm?' · '+D.pm:''))+'<br>'+esc(D.pe||'Médico')+'</div></div></div></body></html>'}
+function dl(n,t,y){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:y}));a.download=n;a.click()}
+async function rep(m){let w=null;if(m==='print')w=window.open('','_blank');const h=informeHtml(m==='print'),n='informe-dano-corporal-'+(String(D.dni||'caso').replace(/\W/g,'')||'caso');
+ if(m==='print'){if(w){w.document.write(h);w.document.close();w.focus();setTimeout(()=>w.print(),600)}else{dl(n+'.html',h,'text/html');alert('El navegador bloqueó la ventana. Se descargó el archivo: abrilo e imprimilo.')}return}
+ dl(n+'.doc',informeHtml(false),'application/msword');
+ if(m==='mail')setTimeout(()=>{location.href='mailto:?subject='+encodeURIComponent('Informe de daño corporal'+(D.exp?' · '+D.exp:''))+'&body='+encodeURIComponent('Adjunto informe pericial.\n\n(Documento con datos de salud: adjuntá el archivo descargado.)')},700)}
+function wa(){let t=prompt('WhatsApp del destinatario (código de área + número, sin 0 ni 15):',D.tel||'');if(t==null)return;let d=String(t).replace(/\D/g,'');if(d.length===11&&d[0]==='0')d=d.slice(1);if(d.length===10)d='549'+d;if(!d){alert('Falta el número');return}
+ const u='https://wa.me/'+d+'?text='+encodeURIComponent('Informe de daño corporal'+(D.exp?' · '+D.exp:'')+'. Ya está listo. Te lo envío en archivo adjunto (contiene datos de salud, no lo reenvíes).');if(!window.open(u,'_blank'))location.href=u}
+
+/* guardado */
+function bajar(){dl('pericia-'+(String(D.dni||'caso').replace(/\W/g,'')||'caso')+'.json',JSON.stringify(D),'application/json')}
+function abrirArchivo(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{D=Object.assign(nuevoD(),JSON.parse(r.result));TID=null;poblar();$('estado').textContent='Abierto desde archivo (sin guardar en la base)'}catch(e){alert('Archivo no válido')}i.value=''};r.readAsText(f)}
+async function guardar(){const t=(D.nombre||'Sin nombre')+(D.exp?' · '+D.exp:''),b={titulo:t,datos:D,actualizado:new Date().toISOString()};
+ try{if(TID!==null){await api('pericias?id=eq.'+TID,{m:'PATCH',b})}else{const r=await api('pericias',{m:'POST',b});TID=r&&r[0]?r[0].id:null}$('estado').textContent='Guardado · '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}
+ catch(e){alert(/pericias|schema cache|relation/i.test(e.message)?'Falta ejecutar el archivo supabase-pericias.sql en Supabase.':'Error: '+e.message)}}
+async function listar(){try{const L=await api('pericias?select=id,titulo,actualizado&order=actualizado.desc&limit=60');$('lista').innerHTML='<div class="c"><h2>Casos guardados</h2>'+(L.map(x=>'<div class="sec"><b>'+esc(x.titulo)+'</b> <span class="sm">'+new Date(x.actualizado).toLocaleDateString('es-AR')+'</span><div class="r"><button class="o" onclick="abrir('+x.id+')">Abrir</button><button class="o" onclick="borrar('+x.id+')">Quitar</button></div></div>').join('')||'<p class="sm">No hay casos guardados.</p>')+'<button class="o" onclick="$(\'lista\').innerHTML=\'\'">Cerrar</button></div>'}catch(e){alert(/pericias|schema cache|relation/i.test(e.message)?'Falta ejecutar el archivo supabase-pericias.sql en Supabase.':'Error: '+e.message)}}
+async function abrir(id){try{const r=await api('pericias?id=eq.'+id);if(!r[0])return;D=Object.assign(nuevoD(),r[0].datos);TID=id;$('lista').innerHTML='';poblar();$('estado').textContent='Caso abierto: '+r[0].titulo;scrollTo(0,0)}catch(e){alert('Error: '+e.message)}}
+async function borrar(id){if(!confirm('¿Quitar este caso de la base? No se puede deshacer.'))return;try{await api('pericias?id=eq.'+id,{m:'DELETE'});listar()}catch(e){alert('Error: '+e.message)}}
+
+$('norm').innerHTML='<p><b>Normativa verificada en el texto oficial</b> (Boletín Oficial / argentina.gob.ar): Ley 24.557 art. 8° ap. 3; Ley 26.773 art. 9°; Decreto 659/96 y su Anexo I, <b>sustituido por el Decreto 549/2025</b> (BO 06/08/2025; vigencia a los 180 días, es decir desde el 02/02/2026); Decreto 658/96 (listado de enfermedades profesionales); Decreto 478/98 (baremo previsional, para enfermedades no listadas); Ley 27.348 (Comisiones Médicas).</p><p><b>Fallos citados en los considerandos del Decreto 549/2025:</b> CSJN, Fallos 342:2056; 344:1906; 344:2307 y &quot;Behrens, Roberto Oscar c/ Asociart ART S.A.&quot; (05/11/2024), sobre la obligatoriedad del baremo.</p><p><b>Aplicación en el tiempo (en debate):</b> el art. 3° del Decreto 549/2025 manda aplicar la Tabla a toda valoración no dictada. Hay resoluciones que lo declaran inaplicable o inconstitucional y aplican el baremo vigente al siniestro: Tribunal de Trabajo N° 1 de San Isidro (abril 2026, hipoacusia: aplicó Decreto 659/96); &quot;Álvarez, José Oscar c/ Prevención ART S.A.&quot; (mayo 2026); un fallo de Córdoba (marzo 2026); doctrina de Sergio Lois (13/05/2026) y Gerardo Mosquera (14/04/2026). Verificá el texto completo y los criterios del tribunal de tu jurisdicción.</p><p class="sm">El baremo de Altube y Rinaldi es una obra con derechos de autor: no se incluyen sus tablas. Si lo usás, cargá el % que corresponda y citá la fuente.</p>';
+
+async function start(){try{$('lg').hidden=true;const p=await api('perfiles?select=*&id=eq.'+sub());ME=p[0];if(!ME||!ME.activo||ME.rol!=='director'){document.body.innerHTML='<div class="c" style="max-width:420px;margin:40px auto"><h2>Acceso restringido</h2><p>Las pericias solo las ve el director médico.</p><a href="optima-salud.html">Volver</a></div>';return}
+ $('app').hidden=false;D=nuevoD();const pr=perito();D.pn=pr.pn||ME.nombre;D.pm=pr.pm||ME.matricula;D.pe=pr.pe||ME.profesion;D.pc=pr.pc||'';poblar();$('estado').textContent='Caso nuevo sin guardar'}catch(e){$('lg').hidden=false;$('le').textContent=e.message==='Sesión vencida'?'':'No se pudo iniciar: '+e.message}}
+if(S)start();else $('lg').hidden=false;
+</script></body></html>
