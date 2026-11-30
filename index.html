@@ -54,8 +54,8 @@ pre{white-space:pre-wrap;font:13px/1.45 system-ui,Arial,sans-serif;background:va
 </div></div>
 
 <div id="app" class="w hid">
-<h1>Salud Ocupacional</h1><div class="sub" id="hdr"></div><div style="display:flex;gap:8px;margin:8px 0"><button class="o" onclick="location.href='optima-salud.html'">🏥 Óptima Salud</button><button class="o" onclick="location.href='ser-salud-empresas.html'">🏢 Ser Salud Empresas</button><button class="o" onclick="location.href='pericias.html'">⚖️ Pericias médico-legales</button></div>
-<details class="c" style="margin:8px 0"><summary class="sm"><b>Mis redes · Medicina Laboral Salta</b></summary><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="o" onclick="window.open('http://medicolaboralsalta.com.ar','_blank','noopener')">🌐 Web</button><button class="o" onclick="window.open('https://www.facebook.com/medicinalaboralsalta','_blank','noopener')">📘 Facebook</button><button class="o" onclick="window.open('https://www.instagram.com/medicina.laboral.salta','_blank','noopener')">📸 Medicina Laboral</button><button class="o" onclick="window.open('https://www.instagram.com/recetas.cert.medicosdigitales','_blank','noopener')">📸 Recetas</button><button class="o" onclick="window.open('https://www.tiktok.com/@aegis.salta','_blank','noopener')">🎵 TikTok Aegis</button><button class="o" onclick="window.open('https://www.linkedin.com/in/claudio-marcelo-navarrete-a52b45203','_blank','noopener')">💼 LinkedIn</button></div></details>
+<h1>Salud Ocupacional</h1><div class="sub" id="hdr"></div><div style="display:flex;gap:8px;margin:8px 0"><button class="o" style="color:#fff" onclick="goModule('optima-salud.html','Óptima Salud')">🏥 Óptima Salud</button><button class="o" style="color:#fff" onclick="goModule('ser-salud-empresas.html','Ser Salud Empresas')">🏢 Ser Salud Empresas</button><button class="o" style="color:#fff" onclick="goModule('pericias.html','Pericias médico-legales')">⚖️ Pericias médico-legales</button></div>
+<details class="c" style="margin:8px 0"><summary class="sm"><b>Mis redes · Medicina Laboral Salta</b></summary><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="o" onclick="openExt('http://medicolaboralsalta.com.ar')">🌐 Web</button><button class="o" onclick="openExt('https://www.facebook.com/medicinalaboralsalta')">📘 Facebook</button><button class="o" onclick="openExt('https://www.instagram.com/medicina.laboral.salta')">📸 Medicina Laboral</button><button class="o" onclick="openExt('https://www.instagram.com/recetas.cert.medicosdigitales')">📸 Recetas</button><button class="o" onclick="openExt('https://www.tiktok.com/@aegis.salta')">🎵 TikTok Aegis</button><button class="o" onclick="openExt('https://www.linkedin.com/in/claudio-marcelo-navarrete-a52b45203')">💼 LinkedIn</button></div></details>
 <div class="tabs"><button id="tb_ag" class="on" onclick="tab('ag')">Agenda</button><button id="tb_hc" onclick="tab('hc')">Historia</button><button id="tb_in" onclick="tab('in')">Indic.</button><button id="tb_fa" onclick="tab('fa')">Fact.</button><button id="tb_an" onclick="tab('an')">Anexo</button><button id="tb_aj" onclick="tab('aj')">⚙️</button></div>
 
 <section id="s_ag">
@@ -161,7 +161,7 @@ pre{white-space:pre-wrap;font:13px/1.45 system-ui,Arial,sans-serif;background:va
 <div id="i_c"></div>
 <div class="c"><h2>Exportar</h2>
 <label class="sm"><input type="checkbox" id="i_cl" style="width:auto;margin:0 6px 0 0">Incluir datos clínicos (solo uso interno)</label>
-<div class="row"><button class="g" onclick="exX()">Excel</button><button onclick="exW()">Word</button><button class="o" onclick="exP()">PDF</button></div>
+<div class="row"><button class="g" onclick="exX()">Excel</button><button class="o" onclick="exW()">Word</button><button class="o" onclick="exP()">PDF</button></div>
 <p class="sm">Excel y Word son editables por naturaleza: el registro válido es la historia sellada de la app y su PDF. Con una empresa elegida, la exportación incluye solo sus filas y, sin tildar la opción, sin diagnósticos.</p></div>
 </section>
 
@@ -287,6 +287,8 @@ function $(i){return document.getElementById(i)}
 function v(i){return $(i).value.trim()}
 function ls(k,x){try{if(x===undefined)return localStorage.getItem(k);if(x===null)localStorage.removeItem(k);else localStorage.setItem(k,x)}catch(e){return null}}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function goModule(file,label){try{if(!location.href||location.protocol==='about:'||location.href==='about:srcdoc'){alert('En la vista previa aislada no están enlazados los otros archivos. En tu APK o servidor web este botón abre directamente: '+(label||file));return}location.assign(file)}catch(e){alert('En el APK o servidor web abre: '+(label||file))}}
+function openExt(u){try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.openExternal){window.AndroidPrintBridge.openExternal(u);return}}catch(e){}window.open(u,'_blank','noopener')}
 function b64(a){var s='',u=new Uint8Array(a);for(var i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
 function unb(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
 async function derive(pin,salt){var m=await crypto.subtle.importKey('raw',enc.encode(String(pin).normalize('NFC')),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:250000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
@@ -376,8 +378,8 @@ function envSel(){
   else{var x=e.emps[+d],em=P.emps.filter(function(q){return q.n===x.n})[0]||{};$('en_t').value=em.t||'';$('en_m').value=em.m||'';
     $('en_x').value='INFORME DE ACTO MÉDICO LABORAL\n\nFecha: '+e.fecha+'\nEmpleado: '+(P.ap||'')+' – DNI '+P.dni+'\nEmpresa: '+x.n+'\nPrestación: '+e.tipo+'\nResultado: '+e.res+(e.dias&&e.res.indexOf('Corresponde')===0?'\nDías de reposo indicados: '+e.dias:'')+(+x.imp>0?'\nImporte a facturar: $'+x.imp:'')+'\n\n'+LEY+'\n\n'+fi}}
 function num(t){var n=t.replace(/\D/g,'').replace(/^0+/,'');if(!n)return'';return n.indexOf('54')===0?n:'549'+n.replace(/^15/,'')}
-function enviarW(){var n=num(v('en_t'));if(n.length<10){alert('Cargá un WhatsApp válido');return}window.open('https://wa.me/'+n+'?text='+encodeURIComponent($('en_x').value),'_blank')}
-function enviarM(){if(!v('en_m')){alert('Cargá un email');return}window.open('mailto:'+v('en_m')+'?subject='+encodeURIComponent('Acto médico laboral – '+(P.ap||''))+'&body='+encodeURIComponent($('en_x').value))}
+function enviarW(){var n=num(v('en_t'));if(n.length<10){alert('Cargá un WhatsApp válido');return}try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.openWhatsApp){window.AndroidPrintBridge.openWhatsApp(n,$('en_x').value);return}}catch(e){}window.open('https://wa.me/'+n+'?text='+encodeURIComponent($('en_x').value),'_blank')}
+function enviarM(){if(!v('en_m')){alert('Cargá un email');return}try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.openEmail){window.AndroidPrintBridge.openEmail(v('en_m'),'Acto médico laboral – '+(P.ap||''),$('en_x').value);return}}catch(e){}window.open('mailto:'+v('en_m')+'?subject='+encodeURIComponent('Acto médico laboral – '+(P.ap||''))+'&body='+encodeURIComponent($('en_x').value))}
 function cpy(){var t=$('en_x').value;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){alert('Copiado')},function(){$('en_x').select();alert('Seleccionado: copialo a mano')})}
 
 /*PURE*/
@@ -432,21 +434,18 @@ function anInit(){
 function anTab(t){['d','s','a'].forEach(function(x){$('s_'+x).classList.toggle('hid',x!==t);$('at_'+x).classList.toggle('on',x===t)})}
 function toEv(t){t=(t||'').trim();if(!t){alert('No hay nada para pasar al evolutivo');return}if(!P){alert('Abrí primero la historia del paciente (pestaña Historia).');return}var o=$('ev_obs');o.value+=(o.value?'\n':'')+t;tab('hc');o.scrollIntoView({behavior:'smooth',block:'center'})}
 
-/* ===== FASE 4 ===== */
 var SEM=['Estado general y piel','Cabeza, cuello y ORL','Cardiovascular','Respiratorio','Abdomen','Neurológico','Osteomioarticular y columna','Genitourinario','Estado mental'];
 var PARA=[['Hemoglobina','g/dL'],['Hematocrito','%'],['Glóbulos blancos','/mm³'],['Plaquetas','/mm³'],['Glucemia','mg/dL'],['HbA1c','%'],['Urea','mg/dL'],['Creatinina','mg/dL'],['TGO (AST)','UI/L'],['TGP (ALT)','UI/L'],['Colesterol total','mg/dL'],['HDL','mg/dL'],['LDL','mg/dL'],['Triglicéridos','mg/dL'],['Ácido úrico','mg/dL'],['GGT','UI/L'],['Bilirrubina total','mg/dL'],['TSH','mUI/L'],['Sodio','mEq/L'],['Potasio','mEq/L'],['Orina completa',''],['ECG',''],['Rx de tórax',''],['Espirometría (CVF/VEF1 %)',''],['Audiometría (dB)',''],['Agudeza visual',''],['Otro estudio','']];
 var VIS={},SGD=false,ADJ=[],sdraw=false;
-/* almacenamiento ampliado */
 function idb(){return new Promise(function(res,rej){var r=indexedDB.open('cdb',1);r.onupgradeneeded=function(){r.result.createObjectStore('k')};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
 async function kvSet(k,x){var d=await idb();return new Promise(function(res,rej){var t=d.transaction('k','readwrite');t.objectStore('k').put(x,k);t.oncomplete=function(){res()};t.onerror=function(){rej(t.error)}})}
-async function kvGet(k){var d=await idb();return new Promise(function(res,rej){var q=d.transaction('k').objectStore('k').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})}
+async function kvGet(k){var d=await idb();return new Promise(function(res,rej){var q=d.transaction('k','readonly').objectStore('k').get(k);q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})}
 async function getBlob(){var a=null,b=ls('cd_blob');try{a=await kvGet('cd_blob')}catch(e){}
   function t(x){try{return x?(JSON.parse(x).t||0):0}catch(e){return 0}}
   return t(b)>t(a)?b:(a||b)}
 async function persist(){var iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},KEY,enc.encode(JSON.stringify(DB))),blob=JSON.stringify({iv:b64(iv),ct:b64(ct),t:Date.now()});
   try{await kvSet('cd_blob',blob);ls('cd_init','1');ls('cd_blob',null)}catch(e){try{localStorage.setItem('cd_blob',blob);ls('cd_init','1')}catch(e2){alert('⚠️ No se pudo guardar: falta espacio en el equipo. Hacé un respaldo y liberá espacio.');throw e2}}ls('cd_pend',String(Date.now()));syncSoon()}
 function wipe(){if(confirm('Esto borra TODOS los datos de este equipo. ¿Continuar?')){['cd_blob','cd_salt','cd_try','cd_until','cd_init','cd_lastbk'].forEach(function(k){ls(k,null)});kvSet('cd_blob','').then(function(){location.reload()},function(){location.reload()})}}
-/* CLÍNICA: signos vitales, laboratorio con alertas, CIE-10 sin conexión */
 function taSync(){var a=$('v_tas').value.trim(),b=$('v_tad').value.trim();$('v_ta').value=a&&b?a+'/'+b:a}
 var REF={'Hemoglobina':{M:[13.5,17.5],F:[12,16]},'Hematocrito':{M:[40,52],F:[36,48]},'Glóbulos blancos':{A:[4000,11000]},'Plaquetas':{A:[150000,450000]},'Glucemia':{A:[70,100]},'HbA1c':{A:[4,5.6]},'Urea':{A:[15,45]},'Creatinina':{M:[0.7,1.3],F:[0.6,1.1]},'TGO (AST)':{A:[0,40]},'TGP (ALT)':{M:[0,41],F:[0,33]},'Colesterol total':{A:[0,200]},'HDL':{M:[40,null],F:[50,null]},'LDL':{A:[0,130]},'Triglicéridos':{A:[0,150]},'Ácido úrico':{M:[3.4,7],F:[2.4,6]},'GGT':{M:[8,61],F:[5,36]},'Bilirrubina total':{A:[0.2,1.2]},'TSH':{A:[0.4,4]},'Sodio':{A:[135,145]},'Potasio':{A:[3.5,5]}};
 function refFor(n,sx){var r=REF[n];if(!r)return null;if(r.A)return r.A;if(sx==='Masculino'&&r.M)return r.M;if(sx==='Femenino'&&r.F)return r.F;return[Math.min(r.M[0],r.F[0]),(r.M[1]==null||r.F[1]==null)?null:Math.max(r.M[1],r.F[1])]}
@@ -828,9 +827,56 @@ function cieSug(id){var box=$('cie_sug');if(!box)return;var t=nrm($(id).value).t
   res.sort(function(a,b){return b[0]-a[0]||a[1]-b[1]});res=res.slice(0,8);
   box.innerHTML=res.length?res.map(function(r){var x=C10[r[1]];return'<button type="button" onclick="cieIdx('+r[1]+')">'+x.c+' – '+x.d+'</button>'}).join(''):'<p class="sm">Sin coincidencias en el catálogo sin conexión. Probá otra palabra o buscá en la CIE oficial.</p>'}
 function cieIdx(i){var x=C10[i];$('ev_c10').value=x.c+' – '+x.d;if(!v('ev_dx'))$('ev_dx').value=x.d;$('cie_sug').innerHTML=''}
-function gpsQuick(){return new Promise(function(res){if(!navigator.geolocation)return res(null);var done=false,t=setTimeout(function(){if(!done){done=true;res(null)}},7000);
+function gpsQuick(){return new Promise(function(res){
+  try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.getNativeLocation){var raw=String(window.AndroidPrintBridge.getNativeLocation()||'');if(raw.indexOf(',')>0){var p=raw.split(',');return res({lat:+p[0],lng:+p[1],acc:Math.round(+p[2]||15),ts:new Date().toISOString()})}}}catch(e){}
+  try{var cap=window.Capacitor;if(cap&&cap.Plugins&&cap.Plugins.Geolocation){cap.Plugins.Geolocation.getCurrentPosition({enableHighAccuracy:true,timeout:8000}).then(function(pos){if(pos&&pos.coords)res({lat:pos.coords.latitude,lng:pos.coords.longitude,acc:Math.round(pos.coords.accuracy||15),ts:new Date().toISOString()});else res(null)}).catch(function(){res(null)});return}}catch(e){}
+  if(!navigator.geolocation)return res(null);var done=false,t=setTimeout(function(){if(!done){done=true;res(null)}},7000);
   navigator.geolocation.getCurrentPosition(function(p){if(done)return;done=true;clearTimeout(t);res({lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy),ts:new Date().toISOString()})},function(){if(done)return;done=true;clearTimeout(t);res(null)},{enableHighAccuracy:false,timeout:6000,maximumAge:120000})})}
-/* SEGURIDAD: bloqueo automático y cambio de clave */
+// ... existing code ... -->
+function vGps(){
+  $('vi_g').textContent='Buscando ubicación GPS…';
+  try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.getNativeLocation){var raw=String(window.AndroidPrintBridge.getNativeLocation()||'');if(raw.indexOf(',')>0){var p=raw.split(',');VIS.gps={lat:+p[0],lng:+p[1],acc:Math.round(+p[2]||15)};VIS.ts=new Date().toISOString();$('vi_g').textContent='✔ '+VIS.gps.lat.toFixed(5)+', '+VIS.gps.lng.toFixed(5)+' (±'+VIS.gps.acc+' m) · '+new Date().toLocaleString('es-AR');return}}}catch(e){}
+  try{var cap=window.Capacitor;if(cap&&cap.Plugins&&cap.Plugins.Geolocation){cap.Plugins.Geolocation.requestPermissions().catch(function(){});cap.Plugins.Geolocation.getCurrentPosition({enableHighAccuracy:true,timeout:12000}).then(function(p){VIS.gps={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy||15)};VIS.ts=new Date().toISOString();$('vi_g').textContent='✔ '+VIS.gps.lat.toFixed(5)+', '+VIS.gps.lng.toFixed(5)+' (±'+VIS.gps.acc+' m) · '+new Date().toLocaleString('es-AR')}).catch(function(){$('vi_g').textContent='No se pudo obtener el GPS: activá Ubicación en el teléfono.'});return}}catch(e){}
+  if(!navigator.geolocation){alert('GPS no disponible');return}
+  navigator.geolocation.getCurrentPosition(function(p){VIS.gps={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)};VIS.ts=new Date().toISOString();$('vi_g').textContent='✔ '+VIS.gps.lat.toFixed(5)+', '+VIS.gps.lng.toFixed(5)+' (±'+VIS.gps.acc+' m) · '+new Date().toLocaleString('es-AR')},function(){$('vi_g').textContent='No se pudo obtener el GPS: revisá los permisos.'},{enableHighAccuracy:true,timeout:20000})}
+// ... existing code ... -->
+function printH(h){
+  $('prT').textContent='';$('prH').innerHTML=h;$('prF').classList.add('hid');
+  var isCap=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+  if(isCap){
+    var tmp=document.createElement('div');tmp.innerHTML=h;
+    var plain=tmp.innerText||tmp.textContent||'';
+    saveFile('Documento_Salud_Ocupacional_'+today()+'.pdf',buildSimplePdfBytes('SALUD OCUPACIONAL - DR. CLAUDIO MARCELO NAVARRETE',plain));
+    return;
+  }
+  try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.printDocument){window.AndroidPrintBridge.printDocument('Salud_Ocupacional');return}}catch(e){}
+  window.print();
+}
+function buildSimplePdfBytes(title,bodyText){
+  function cl(s){return String(s||'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2022/g,'-').replace(/[^\x0A\x20-\x7E\xA0-\xFF]/g,' ')}
+  function escP(s){return s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
+  function bWin(s){var u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);u[i]=c<=255?c:32}return u}
+  var pages=[],ops=[],y=735;
+  function newP(){if(ops.length)pages.push(ops);ops=['0.039 0.184 0.310 rg 36 764 523 50 re f','BT 1 1 1 rg /F2 12 Tf 46 792 Td ('+escP(cl(title))+') Tj ET','BT 1 0.85 0.3 rg /F1 8.5 Tf 46 774 Td (MP 4404 Salta - MP 8912 Tucuman | Emitido: '+escP(new Date().toLocaleString('es-AR'))+') Tj ET'];y=742}
+  newP();
+  String(bodyText||'').split(/\r?\n/).forEach(function(line){
+    var cur=cl(line).trim();if(!cur){y-=6;return}
+    while(cur.length>0){
+      var part=cur.slice(0,88);cur=cur.slice(88);
+      if(y<60)newP();
+      ops.push('BT 0.06 0.08 0.12 rg /F1 9 Tf 42 '+y+' Td ('+escP(part)+') Tj ET');
+      y-=13;
+    }
+  });
+  if(ops.length)pages.push(ops);
+  var objs=['1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj'],pids=[],fr=3+pages.length*2,fb=fr+1;
+  pages.forEach(function(pg,ix){var pi=3+ix*2,ci=4+ix*2;pids.push(pi+' 0 R');var st=pg.join('\n');objs.push(pi+' 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents '+ci+' 0 R /Resources << /Font << /F1 '+fr+' 0 R /F2 '+fb+' 0 R >> >> >> endobj',ci+' 0 obj << /Length '+bWin(st).length+' >> stream\n'+st+'\nendstream endobj')});
+  objs.splice(1,0,'2 0 obj << /Type /Pages /Kids ['+pids.join(' ')+'] /Count '+pages.length+' >> endobj');
+  objs.push(fr+' 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj',fb+' 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >> endobj');
+  var hd='%PDF-1.4\n',bd='',off=[0],cur=hd.length;objs.forEach(function(o){off.push(cur);var bl=o+'\n';bd+=bl;cur+=bl.length});
+  var xr='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n';for(var i=1;i<off.length;i++)xr+=String(off[i]).padStart(10,'0')+' 00000 n \n';
+  return bWin(hd+bd+xr+'trailer << /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+cur+'\n%%EOF');
+}
 var LOCKED=false,_idle=null,_hid=0,ADOPT=null,OLDPIN='';
 function lockNow(){if(!KEY||LOCKED)return;LOCKED=true;KEY=null;SPIN='';OLDPIN='';GTOK=null;GEXP=0;
   $('app').classList.add('hid');$('lock').classList.remove('hid');$('lt').textContent='Sesión bloqueada';$('ls').textContent='Ingresá tu clave para continuar. Lo que estabas cargando se conserva.';$('lb').textContent='Ingresar';$('pin').value=''}
@@ -849,7 +895,6 @@ async function cambiarClave(){
   try{var salt=crypto.getRandomValues(new Uint8Array(16));KEY=await derive(n,salt);ls('cd_salt',b64(salt));await persist();OLDPIN=oP;SPIN=n;ls('cd_lastbk',null);bkWarn();
     ['ck_a','ck_n','ck_n2'].forEach(function(i){$(i).value=''});alert('Clave cambiada. Hacé un respaldo ahora: los anteriores tienen la clave vieja.')}
   catch(e){KEY=oK;ls('cd_salt',oS);SPIN=oP;alert('No se pudo cambiar la clave. Se mantiene la anterior.')}}
-/* SINCRONIZACIÓN CON GOOGLE DRIVE: carpeta privada de la app; se sube solo la copia ya cifrada */
 var GID_DEFAULT='',GTOK=null,GEXP=0,SYNCING=false,SPIN='',SYS='',SYNC_NAME='historia-clinica-sync.json',_st=null;
 function gid(){return ls('cd_gid')||GID_DEFAULT||''}
 function saveGid(){var x=v('sy_id');ls('cd_gid',x||null);alert(x?'ID guardado. Tocá "Conectar / sincronizar ahora".':'ID borrado');syncUI()}
@@ -918,7 +963,6 @@ window.addEventListener('online',function(){syncNow(false)});
 window.addEventListener('offline',function(){syncUI('offline')});
 document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')syncNow(false)});
 setInterval(function(){syncNow(false)},300000);
-/* respaldo y actualización */
 function bkWarn(){var t=+ls('cd_lastbk')||0;$('hdr').textContent=(DB.perfil.nom||'')+' · '+(DB.perfil.mat||'')+(Date.now()-t>7*864e5?' · ⚠️ hacé un respaldo':' · respaldo al día')+(SYS?' · '+SYS:'')}
 async function backup(){var raw=await getBlob();if(!raw){alert('No hay datos para respaldar');return}
   var ok=await saveFile('respaldo-historias-'+today()+'.json',JSON.stringify({v:2,salt:ls('cd_salt'),blob:raw}));
@@ -951,7 +995,6 @@ async function xl(name,sheets){if(!window.XLSX){alert('No se cargó el generador
 function filRows(p){return hcMeta(p).map(function(m){return{'Dato':m[0],'Valor':m[1]}})}
 function expHCX(){xl('historia-'+P.dni+'.xlsx',[['Filiación',filRows(P)],['Evolutivos',P.evo.map(function(e,i){return ev2row(e,i,P)})]])}
 function exAllX(){var pa=[],ev=[];Object.keys(DB.pac).forEach(function(k){var p=DB.pac[k];pa.push({'Paciente':p.ap||'','DNI':k,'Edad':edad(p.nac),'Sexo':p.sx||'','Empleadores':p.emps.map(function(x){return x.n}).join(', '),'Evolutivos':p.evo.length});p.evo.forEach(function(e,i){ev.push(ev2row(e,i,p))})});xl('todos-los-pacientes.xlsx',[['Pacientes',pa],['Evolutivos',ev]])}
-/* evolutivo ampliado */
 function buildEv(){
   $('sem').innerHTML=SEM.map(function(n,i){return'<div class="it" style="margin-top:6px"><b style="font-size:13px">'+n+'</b><select id="sm_s'+i+'"><option value="">—</option><option>Sin hallazgos patológicos</option><option>Con hallazgos</option></select><input id="sm_t'+i+'" class="dic" placeholder="Hallazgos / detalle"></div>'}).join('');
   $('para').innerHTML='<p class="sm">Alerta automática (↑ alto / ↓ bajo) con rangos universales orientativos de adultos, según el sexo de la ficha. Cada laboratorio tiene sus propios rangos: tildá la opción para cargar el de tu laboratorio y se usa ese.</p><label class="sm"><input type="checkbox" id="pa_own" style="width:auto;margin-right:6px" onchange="paraOwn()">Cargar rangos de mi laboratorio</label>'+PARA.map(function(p,i){return'<div class="row" style="align-items:center"><label style="flex:2;font-size:13px"><input type="checkbox" id="pa_c'+i+'" style="width:auto;margin:8px 6px 0 0">'+p[0]+'</label><input id="pa_v'+i+'" placeholder="Valor / resultado" oninput="paraUI('+i+')"><span class="sm" style="flex:0 0 52px;margin:8px 0 0">'+p[1]+'</span><span class="fl" id="pa_f'+i+'"></span></div><div class="row hid" id="pa_rr'+i+'"><input id="pa_r'+i+'" placeholder="Rango de tu laboratorio (ej. 70-110)" oninput="paraUI('+i+')"></div>'}).join('')}
@@ -962,8 +1005,6 @@ function gcsCalc(){$('g_r').textContent=gcsStr()}
 function semStr(){var a=[];SEM.forEach(function(n,i){var s=$('sm_s'+i).value,t=$('sm_t'+i).value.trim();if(s||t)a.push(n+': '+(s||'con hallazgos')+(t?' – '+t:''))});return a.join('; ')}
 function paraArr(){var a=[];PARA.forEach(function(p,i){var x=$('pa_v'+i).value.trim();if($('pa_c'+i).checked||x){var e=paraEval(i);a.push({n:p[0],v:x,u:p[1],r:e.r,f:e.f})}});return a}
 function img2(f,max,q){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var i=new Image();i.onload=function(){var s=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);c.getContext('2d').drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',q))};i.onerror=rej;i.src=r.result};r.onerror=rej;r.readAsDataURL(f)})}
-function vGps(){if(!navigator.geolocation){alert('GPS no disponible');return}$('vi_g').textContent='Buscando ubicación…';
-  navigator.geolocation.getCurrentPosition(function(p){VIS.gps={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)};VIS.ts=new Date().toISOString();$('vi_g').textContent='✔ '+VIS.gps.lat.toFixed(5)+', '+VIS.gps.lng.toFixed(5)+' (±'+VIS.gps.acc+' m) · '+new Date().toLocaleString('es-AR')},function(){$('vi_g').textContent='No se pudo obtener el GPS: revisá los permisos.'},{enableHighAccuracy:true,timeout:20000})}
 async function vFoto(i){var f=i.files[0];if(!f)return;try{VIS.foto=await img2(f,1000,0.6);$('vi_p').src=VIS.foto;$('vi_p').classList.remove('hid')}catch(e){alert('No se pudo leer la foto')}i.value=''}
 function sgInit(){var c=$('sg'),x=c.getContext('2d');x.lineWidth=2.4;x.lineCap='round';x.strokeStyle='#000';
   function p(e){var r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]}
@@ -1006,7 +1047,6 @@ function verAdj(id){var e=P.evo.filter(function(x){return x.id===id})[0];if(!e)r
   $('adv').innerHTML='<div class="c"><h2>Adjuntos · '+esc(e.fecha)+'</h2>'+e.adj.map(function(a,j){return'<div class="it">'+esc(a.k||'')+' · '+esc(a.n)+(a.t==='img'?'<img src="'+a.d+'" style="max-width:100%;border-radius:8px;margin-top:6px">':'<button class="o" onclick="dlAdj('+id+','+j+')">Descargar PDF</button>')+'</div>'}).join('')+'<button class="o" onclick="closeAdv()">Cerrar</button></div>';$('adv').scrollIntoView({behavior:'smooth'})}
 function closeAdv(){$('adv').innerHTML=''}
 function dlAdj(id,j){var e=P.evo.filter(function(x){return x.id===id})[0],a=e.adj[j];dl(a.n,unb(a.d.split(',')[1]).buffer)}
-/* agenda: atender varios pedidos del mismo paciente */
 async function atender(id){
   var t=DB.turnos.filter(function(x){return x.id===id})[0];if(!t)return;
   var mis=DB.turnos.filter(function(x){return x.dni===t.dni&&x.f===t.f&&x.est==='pendiente'});
@@ -1018,20 +1058,18 @@ async function atender(id){
   $('ev_e').querySelectorAll('input[type=checkbox]').forEach(function(c){c.checked=en.indexOf(c.dataset.n)>=0});refreshImp();
   mis.forEach(function(x){if(+x.imp>0&&x.empr){var im=$('ev_e').querySelector('input[data-i="'+x.empr.replace(/"/g,'\\"')+'"]');if(im){im.value=x.imp;delete im.dataset.a}}});
   if(mis.length>1)alert('Este paciente tiene '+mis.length+' controles pedidos hoy por distintas empresas: se tildaron todas. Una sola visita, un informe por empresa.')}
-/* recordatorios de próximo control */
 function renderRec(){var td=today(),L=Object.keys(DB.rec).map(function(k){return Object.assign({k:k},DB.rec[k])}).filter(function(r){return r.est!=='agendado'&&r.est!=='descartado'}).sort(function(a,b){return a.f<b.f?-1:1});
   var due=L.filter(function(r){return r.f<=td}).length;$('rc_n').textContent=due?'('+due+' vencidos)':'';
-  $('rc_l').innerHTML=L.length?L.map(function(r){var k=esc(r.k);return'<div class="it" style="'+(r.f<=td?'border-color:#c0392b':'')+'"><b>'+esc(r.ap)+'</b> · DNI '+esc(r.dni)+'<br>'+esc(r.emp)+' · '+esc(r.tipo)+'<br>Nuevo control sugerido: <b>'+esc(r.f)+'</b><select data-k="'+k+'" data-f="est" onchange="recSet(this)">'+['pendiente de autorización','autorizado','no autorizado'].map(function(o){return'<option'+(o===r.est?' selected':'')+'>'+o+'</option>'}).join('')+'</select><input type="number" data-k="'+k+'" data-f="imp" value="'+esc(r.imp)+'" onchange="recSet(this)" placeholder="Nuevo importe $"><div class="row"><button class="wa" data-k="'+k+'" onclick="recPedir(this.dataset.k,1)">WhatsApp</button><button data-k="'+k+'" onclick="recPedir(this.dataset.k,0)">Email</button></div>'+(r.est==='autorizado'?'<div class="row"><input type="date" data-k="'+k+'" data-f="fa" value="'+esc(r.fa||r.f)+'" onchange="recSet(this)"><input type="time" data-k="'+k+'" data-f="ha" value="'+esc(r.ha||'')+'" onchange="recSet(this)"></div><button class="g" data-k="'+k+'" onclick="recAg(this.dataset.k)">Agendar turno</button>':'')+'<button class="o" data-k="'+k+'" onclick="recDes(this.dataset.k)">Descartar</button></div>'}).join(''):'<p class="sm">Sin controles por re-solicitar.</p>'}
+  $('rc_l').innerHTML=L.length?L.map(function(r){var k=esc(r.k);return'<div class="it" style="'+(r.f<=td?'border-color:#c0392b':'')+'"><b>'+esc(r.ap)+'</b> · DNI '+esc(r.dni)+'<br>'+esc(r.emp)+' · '+esc(r.tipo)+'<br>Nuevo control sugerido: <b>'+esc(r.f)+'</b><select data-k="'+k+'" data-f="est" onchange="recSet(this)">'+['pendiente de autorización','autorizado','no autorizado'].map(function(o){return'<option'+(o===r.est?' selected':'')+'>'+o+'</option>'}).join('')+'</select><input type="number" data-k="'+k+'" data-f="imp" value="'+esc(r.imp)+'" onchange="recSet(this)" placeholder="Nuevo importe $"><div class="row"><button class="wa" data-k="'+k+'" onclick="recPedir(this.dataset.k,1)">WhatsApp</button><button class="o" data-k="'+k+'" onclick="recPedir(this.dataset.k,0)">Email</button></div>'+(r.est==='autorizado'?'<div class="row"><input type="date" data-k="'+k+'" data-f="fa" value="'+esc(r.fa||r.f)+'" onchange="recSet(this)"><input type="time" data-k="'+k+'" data-f="ha" value="'+esc(r.ha||'')+'" onchange="recSet(this)"></div><button class="g" data-k="'+k+'" onclick="recAg(this.dataset.k)">Agendar turno</button>':'')+'<button class="o" data-k="'+k+'" onclick="recDes(this.dataset.k)">Descartar</button></div>'}).join(''):'<p class="sm">Sin controles por re-solicitar.</p>'}
 async function recSet(el){var r=DB.rec[el.dataset.k];if(!r)return;r[el.dataset.f]=el.value;await persist();renderRec()}
 async function recDes(k){if(!confirm('¿Descartar este recordatorio?'))return;DB.rec[k].est='descartado';await persist();renderRec()}
 function recPedir(k,w){var r=DB.rec[k],p=DB.pac[r.dni]||{emps:[]},em=p.emps.filter(function(q){return q.n===r.emp})[0]||{};
   var m='Solicitud de autorización: se sugiere un nuevo control médico laboral de '+r.ap+' (DNI '+r.dni+') con fecha sugerida '+r.f+'. Importe: '+(+r.imp>0?'$'+r.imp:'a convenir')+'. Por favor confirme si lo autoriza. '+(DB.perfil.nom||'')+' '+(DB.perfil.mat||'');
-  if(w){var n=num(em.t||'');if(n.length<10){alert('Falta el WhatsApp de la empresa en la historia del paciente');return}window.open('https://wa.me/'+n+'?text='+encodeURIComponent(m),'_blank')}
-  else{if(!em.m){alert('Falta el email de la empresa en la historia del paciente');return}window.open('mailto:'+em.m+'?subject='+encodeURIComponent('Solicitud de autorización de control médico')+'&body='+encodeURIComponent(m))}}
+  if(w){var n=num(em.t||'');if(n.length<10){alert('Falta el WhatsApp de la empresa en la historia del paciente');return}try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.openWhatsApp){window.AndroidPrintBridge.openWhatsApp(n,m);return}}catch(e){}window.open('https://wa.me/'+n+'?text='+encodeURIComponent(m),'_blank')}
+  else{if(!em.m){alert('Falta el email de la empresa en la historia del paciente');return}try{if(window.AndroidPrintBridge&&window.AndroidPrintBridge.openEmail){window.AndroidPrintBridge.openEmail(em.m,'Solicitud de autorización de control médico',m);return}}catch(e){}window.open('mailto:'+em.m+'?subject='+encodeURIComponent('Solicitud de autorización de control médico')+'&body='+encodeURIComponent(m))}}
 async function recAg(k){var r=DB.rec[k],p=DB.pac[r.dni]||{};
   DB.turnos.push({id:Date.now(),emp:r.ap,dni:r.dni,dom:p.dom||'',empr:r.emp,mot:r.tipo,f:r.fa||r.f,h:r.ha||'',est:'pendiente',imp:+r.imp||0});
   r.est='agendado';await persist();renderAg();renderRec();alert('Turno agendado para el '+(r.fa||r.f))}
-/* plantilla de documentos */
 function docT(title,body,o){o=o||{};var n=new Date().toLocaleString('es-AR');
   return'<div class="dh"><div><b>'+esc(DB.perfil.nom||'')+'</b><br><span>'+esc(DB.perfil.mat||'')+'</span><br><span>Medicina del trabajo y auditoría médica</span></div><div style="text-align:right"><span>Emitido</span><br><b style="font-size:13px">'+esc(n)+'</b></div></div><div class="dt">'+esc(title)+'</div>'+(o.meta?'<div class="dm">'+o.meta.map(function(m){return'<span><b>'+esc(m[0])+':</b> '+esc(m[1])+'</span>'}).join('')+'</div>':'')+'<div>'+body+'</div><div class="sg"><div>'+(o.extraSig||'')+'</div><div style="text-align:center">'+(DB.firma?'<img src="'+DB.firma+'" alt="">':'')+'<div class="sl"></div>'+esc(DB.perfil.nom||'')+'<br>'+esc(DB.perfil.mat||'')+'</div></div><div class="dfoot">'+(o.sello?'Sello de integridad: '+esc(o.sello)+' · ':'')+'Documento confidencial · Leyes 26.529 y 25.326 · Emitido '+esc(n)+'</div>'}
 function prn(t,title,o){printH(docT(title||'Informe médico laboral','<div class="tb">'+esc(t)+'</div>',o))}
@@ -1039,14 +1077,12 @@ function exP(){printH(docT('Indicadores de salud ocupacional',inHTML($('i_cl').c
 function faP(){var e=$('fa_e').value;if(!e){alert('Elegí una empresa');return}var R=faRows(),sub=R.reduce(function(s,r){return s+r.imp},0),ad=+v('fa_ci')||0,em=DB.emp[e]||{};
   var b='<table class="tt"><tr><th>Fecha</th><th>Operario</th><th>DNI</th><th>Prestación</th><th>Importe</th></tr>'+R.map(function(r){return'<tr><td>'+esc(new Date(r.iso).toLocaleDateString('es-AR'))+'</td><td>'+esc(r.ap)+'</td><td>'+esc(r.dni)+'</td><td>'+esc(r.t)+'</td><td>$'+r.imp+'</td></tr>'}).join('')+(ad?'<tr><td colspan="4">'+esc(v('fa_cd')||'Ajuste')+'</td><td>$'+ad+'</td></tr>':'')+'<tr><td colspan="4"><b>Total</b></td><td><b>$'+(sub+ad)+'</b></td></tr></table>'+(v('fa_ob')?'<p class="tb">'+esc(v('fa_ob'))+'</p>':'');
   printH(docT('Liquidación de prestaciones médicas laborales',b,{meta:[['Empresa',e],['CUIT',em.cuit||'—'],['Período',$('fa_m').value||'todos'],['Comprobante',v('fa_nro')||'s/n']]}))}
-/* constancia de visita */
 function constancia(id){var e=P.evo.filter(function(x){return x.id===id})[0];if(!e||!e.vis){alert('Este evolutivo no tiene constancia de visita');return}
   var vs=e.vis,foto=vs.foto&&confirm('¿Incluir la foto del lugar en la constancia?');
   var tx='Se deja constancia de que el '+new Date(vs.ini||e.iso).toLocaleDateString('es-AR')+' el profesional firmante realizó un acto médico ('+e.tipo+') en: '+vs.lugar+'.\n\nInicio: '+(vs.ini?new Date(vs.ini).toLocaleString('es-AR'):'no registrado')+'\nFinalización: '+new Date(vs.fin).toLocaleString('es-AR')+'\nUbicación GPS: '+(vs.gps?vs.gps.lat.toFixed(6)+', '+vs.gps.lng.toFixed(6)+' (precisión ±'+vs.gps.acc+' m)':'no registrada')+'\n\nEl paciente prestó conformidad con la realización del control, como consta en su firma. Esta constancia no consigna diagnóstico ni datos clínicos.';
   var b='<div class="tb">'+esc(tx)+'</div>'+(foto?'<img src="'+vs.foto+'" style="max-width:60%;margin-top:10px">':'');
   var ps=vs.firma?'<img src="'+vs.firma+'" style="max-height:70px;display:block"><div class="sl" style="margin:2px 0"></div>'+esc(P.ap||'')+'<br>DNI '+esc(P.dni)+'<br>Firma del paciente':'';
   printH(docT('Constancia de visita médica',b,{meta:[['Paciente',P.ap||''],['DNI',P.dni],['Prestación',e.tipo],['Empresas',e.emps.map(function(x){return x.n}).join(', ')||'—']],extraSig:ps,sello:e.hash.slice(0,16)}))}
-/* historia completa: ver, imprimir, Word, Excel */
 function rw(a,b){return b?'<div class="er"><b>'+esc(a)+':</b> '+esc(b)+'</div>':''}
 function evHTML(e,i){return'<div class="ev"><div class="eh">Evolutivo '+(i+1)+' · '+esc(e.fecha)+' · '+esc(e.tipo)+'</div>'+rw('Empresas',e.emps.map(function(x){return x.n}).join(', '))+rw('Motivo',e.mot)+rw('Antecedentes',e.ant)+rw('Signos vitales',e.vit)+rw('Glasgow',e.gcs)+rw('Semiología',e.sem)+rw('Examen físico',e.ex)+rw('Paraclínicos',(e.para||[]).map(paraTxt).join('; '))+rw('Diagnóstico',[e.dx,e.c10,e.c11].filter(Boolean).join(' · '))+rw('Tratamiento',e.trat)+rw('Resultado laboral',(e.res||'')+(e.dias?' – '+e.dias+' días':''))+rw('Próximo control',e.prox)+rw('Adjuntos',(e.adj||[]).map(function(a){return(a.k||'')+': '+a.n}).join('; '))+(e.vis?rw('Visita',e.vis.lugar+(e.vis.gps?' · GPS '+e.vis.gps.lat.toFixed(5)+', '+e.vis.gps.lng.toFixed(5)+' (±'+e.vis.gps.acc+' m)':'')+' · fin '+new Date(e.vis.fin).toLocaleString('es-AR')):'')+rw('Consentimiento',e.cons?('registrado el '+new Date(e.cons.ts).toLocaleString('es-AR')+(e.cons.firmaPac?' · con firma del paciente':' · sin firma del paciente')):'')+rw('Ubicación al registrar',e.loc?(e.loc.lat.toFixed(5)+', '+e.loc.lng.toFixed(5)+' (±'+e.loc.acc+' m)'):'sin ubicación')+(e.vis&&e.vis.firma?'<div class="er"><b>Firma del paciente:</b><br><img src="'+e.vis.firma+'" style="max-height:50px"></div>':'')+rw('Observaciones',e.obs)+'<div class="sm">Sello '+esc(e.hash)+(e.prev?' · encadenado al evolutivo anterior':'')+'</div></div>'}
 function hcMeta(p){return[['Paciente',p.ap||''],['DNI',p.dni],['Edad',edad(p.nac)],['Nacimiento',p.nac||'—'],['Sexo',p.sx||'—'],['Estado civil',p.ec||'—'],['Domicilio',p.dom||'—'],['Cobertura',p.cob||'—'],['Ocupación',p.ocu||'—'],['Empleadores',p.emps.map(function(x){return x.n}).join(', ')||'—']]}
@@ -1057,7 +1093,6 @@ function expHCW(){dl('historia-'+P.dni+'.doc',wordDoc(docT('Historia clínica ú
 function verHC(){if(!P)return;$('hv').innerHTML='<div class="c"><div class="pv">'+docT('Historia clínica única',hcHTML(P),{meta:hcMeta(P)})+'</div><div class="row"><button class="g" onclick="expHC()">🖨️ Imprimir / PDF</button><button class="o" onclick="$(\'hv\').innerHTML=\'\'">Cerrar</button></div></div>';$('hv').scrollIntoView({behavior:'smooth'})}
 function listHC(){var q=($('h_q').value||'').toLowerCase().trim(),L=Object.keys(DB.pac).map(function(k){return DB.pac[k]}).filter(function(p){return!q||(p.ap||'').toLowerCase().indexOf(q)>=0||p.dni.indexOf(q)>=0}).sort(function(a,b){return(a.ap||'')<(b.ap||'')?-1:1}).slice(0,8);
   $('h_l').innerHTML=L.map(function(p){return'<div class="it"><b>'+esc(p.ap||'(sin nombre)')+'</b> · DNI '+esc(p.dni)+' · '+p.evo.length+' evolutivo(s)<button class="o" onclick="abrirHC(\''+p.dni+'\')">Abrir</button></div>'}).join('')||'<p class="sm">Sin resultados.</p>'}
-/* IA clínica y médico-legal */
 var IAP='Sos un médico especialista en medicina del trabajo y auditoría médica, con conocimiento del derecho médico argentino. Analizá la siguiente historia clínica anonimizada. Respondé SOLO un JSON con esta forma: {"resumen":"","datos_clave":["..."],"coherencia_diagnostica":"","estudios_sugeridos_o_faltantes":["..."],"tratamiento_vs_guias":"","evidencia_y_guias":[{"tema":"","referencia":"nombre de guía clínica o tipo de evidencia conocida","nota":""}],"alertas_clinicas":["..."],"riesgo_legal":{"nivel":"bajo|moderado|alto","fundamentos":["..."],"debilidades_del_registro":["..."],"reclamo_probable":"","normas_aplicables":["..."],"doctrina_jurisprudencial_orientativa":["..."],"como_mejorar_el_registro":["..."]},"busquedas_sugeridas":["consultas para buscar en SAIJ, CSJN, PubMed y Cochrane"],"aclaracion":""}. REGLAS: no inventes citas de fallos, números de expediente, autores, estudios ni porcentajes; mencioná solo guías, normas y doctrinas conocidas por su nombre y marcá lo que debe verificarse; no des certezas médico-legales; si falta información, decilo. Historia:\n';
 function anon(p){var base=p.evo.length?new Date(p.evo[0].iso):new Date();return'Paciente: '+(edad(p.nac)||'edad s/d')+', sexo '+(p.sx||'s/d')+', ocupación '+(p.ocu||'s/d')+'\n\n'+p.evo.map(function(e,i){var d=Math.round((new Date(e.iso)-base)/864e5);return'EVOLUTIVO '+(i+1)+' (día '+d+') · '+e.tipo+'\nMotivo: '+(e.mot||'')+'\nAntecedentes: '+(e.ant||'')+'\nSignos vitales: '+(e.vit||'')+' '+(e.gcs||'')+'\nSemiología: '+(e.sem||'')+'\nExamen: '+(e.ex||'')+'\nParaclínicos: '+(e.para||[]).map(paraTxt).join('; ')+'\nDiagnóstico: '+(e.dx||'')+' '+(e.c10||'')+'\nTratamiento: '+(e.trat||'')+'\nAdjuntos: '+(e.adj||[]).map(function(a){return a.k+' '+a.n}).join('; ')+'\nResultado laboral: '+(e.res||'')+(e.dias?' '+e.dias+' días':'')+'\nObservaciones: '+(e.obs||'')}).join('\n\n')}
 function ul(a){return'<ul style="margin:4px 0 8px 18px;padding:0">'+(a||[]).map(function(x){return'<li>'+esc(typeof x==='string'?x:Object.keys(x).map(function(k){return x[k]}).join(' – '))+'</li>'}).join('')+'</ul>'}
@@ -1073,7 +1108,6 @@ async function iaHC(){
   try{var r=await s.json(IAP+anon(P));$('iav').innerHTML=iaRender(r);$('iav').scrollIntoView({behavior:'smooth'})}
   catch(e){$('iav').innerHTML='<div class="c"><p class="sm">No se pudo completar el análisis ('+esc(e&&e.code||'error')+').</p></div>'}}
 
-/* FASE 3: EMPRESAS, TARIFARIO, FACTURACIÓN */
 function scopes(){var s={};Object.keys(DB.emp).forEach(function(n){s[n]=1});Object.keys(DB.pac).forEach(function(k){DB.pac[k].emps.forEach(function(q){s[q.n]=1})});return Object.keys(s).sort()}
 async function addEm(){var n=v('em_n');if(!n){alert('Nombre de la empresa');return}DB.emp[n]={cuit:v('em_c'),dot:+v('em_d')||0};await persist();['em_n','em_c','em_d'].forEach(function(i){$(i).value=''});renderAj()}
 async function delEm(n){if(!confirm('¿Quitar la empresa del registro? No borra evolutivos.'))return;delete DB.emp[n];await persist();renderAj()}
@@ -1097,7 +1131,6 @@ async function faSet(el){var k=el.dataset.k;DB.fact[k]=DB.fact[k]||{};DB.fact[k]
 async function faX(){var e=$('fa_e').value;if(!e){alert('Elegí una empresa');return}if(!window.XLSX){alert('No se cargó el generador de Excel');return}
   var R=faRows(),tot=R.reduce(function(s,r){return s+r.imp},0),rs=R.map(function(r){return{'Fecha':new Date(r.iso).toLocaleDateString('es-AR'),'DNI':r.dni,'Operario':r.ap,'Prestación':r.t,'Importe':r.imp,'Estado':r.est,'N.º factura':r.nro}});var ad=+v('fa_ci')||0;if(ad)rs.push({'Prestación':v('fa_cd')||'Ajuste','Importe':ad});rs.push({'Prestación':'TOTAL','Importe':tot+ad,'N.º factura':v('fa_nro')});
   var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rs),'Liquidación');await dl('liquidacion.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}))}
-/* INDICADORES */
 function inRows(allY){
   var e=$('i_e').value,y=allY?'':$('i_y').value,d=$('i_d').value.replace(/\D/g,''),R=[];
   Object.keys(DB.pac).forEach(function(k){var p=DB.pac[k];if(d&&k!==d)return;p.evo.forEach(function(x){
@@ -1130,7 +1163,6 @@ function inHTML(clin){var C=inCalc(),mo=[0,0,0,0,0,0,0,0,0,0,0,0];C.A.forEach(fu
   if(clin)h+=pareto('Diagnósticos CIE-10 (Pareto)',cnt(C.U.filter(function(r){return r.c10}),function(r){return r.c10.split(/[ –-]/)[0].slice(0,3)}));
   return h}
 function renderIn(){$('i_c').innerHTML=inHTML(true)}
-function printH(h){$('prT').textContent='';$('prH').innerHTML=h;$('prF').classList.add('hid');window.print()}
 function exRows(cl){return inRows().map(function(r){var o={'Fecha':new Date(r.iso).toLocaleDateString('es-AR'),'DNI':r.dni,'Operario':r.ap,'Empresa':r.emp,'Tipo de acto':r.t,'Resultado laboral':r.res,'Días de reposo':r.dias||''};if(cl){o['CIE-10']=r.c10;o['CIE-11']=r.c11;o['Diagnóstico']=r.dx}return o})}
 async function saveFile(name,data){
   try{var d=window.claude&&await claude.use('downloads');
@@ -1138,6 +1170,22 @@ async function saveFile(name,data){
   var ext=(name.split('.').pop()||'').toLowerCase();
   var mt={json:'application/json',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',doc:'application/msword',pdf:'application/pdf'}[ext]||'application/octet-stream';
   var blob=new Blob([data],{type:mt});
+  try{
+    if(ext==='pdf'&&window.AndroidPrintBridge&&window.AndroidPrintBridge.saveAndOpenPdf){
+      var b64p=await new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result||'').split(',')[1]||'')};r.readAsDataURL(blob)});
+      window.AndroidPrintBridge.saveAndOpenPdf(name,b64p);
+      return true;
+    }
+  }catch(eBr){}
+  try{
+    var cap=window.Capacitor,pl=cap&&cap.Plugins;
+    if(pl&&pl.Filesystem&&pl.Share){
+      var b64data=await new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result||'').split(',')[1]||'')};r.readAsDataURL(blob)});
+      var wr=await pl.Filesystem.writeFile({path:name,data:b64data,directory:'CACHE'});
+      await pl.Share.share({title:name,url:wr.uri,dialogTitle:'Guardar o Compartir'});
+      return true;
+    }
+  }catch(eCap){}
   try{var file=new File([blob],name,{type:mt});
     if(navigator.canShare&&navigator.canShare({files:[file]})&&/iPad|iPhone|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1){await navigator.share({files:[file],title:name});return true}}
   catch(e){if(e&&e.name==='AbortError')return false}
@@ -1152,7 +1200,6 @@ async function exX(){if(!window.XLSX){alert('No se cargó el generador de Excel.
 function exW(){var C=inCalc(),rs=exRows($('i_cl').checked),hd=rs.length?Object.keys(rs[0]):[];
   var h='<html><head><meta charset="utf-8"><title>Indicadores</title></head><body><h2>Informe de indicadores de salud ocupacional</h2><p>'+esc($('i_e').value||'Todas las empresas')+' · '+esc($('i_y').value||'Todos los años')+'</p><table border="1" cellpadding="4" style="border-collapse:collapse">'+C.K.map(function(x){return'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td></tr>'}).join('')+'</table><p></p><table border="1" cellpadding="4" style="border-collapse:collapse;font-size:10pt"><tr>'+hd.map(function(c){return'<th>'+c+'</th>'}).join('')+'</tr>'+rs.map(function(r){return'<tr>'+hd.map(function(c){return'<td>'+esc(r[c])+'</td>'}).join('')+'</tr>'}).join('')+'</table><p>'+esc((DB.perfil.nom||'')+' – '+(DB.perfil.mat||''))+'</p></body></html>';
   dl('indicadores.doc',h)}
-/* RESPALDO */
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}
 </script>
 </body>
