@@ -1,56 +1,217 @@
-name: Compilar APK Proyecto Completo
-
+name: Compilar APK Suite Medica MP4404
 on:
-  workflow_dispatch:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar archivos del repositorio
-        uses: actions/checkout@v4
-
-      - name: Instalar Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Instalar Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Preparar carpeta web y Capacitor
+      - name: Preparar www con toda la Suite y permisos nativos forzados
         run: |
-          rm -rf www
           mkdir -p www
-          WEB_SRC="."
-          if [ ! -f "index.html" ]; then
-            FOUND_HTML=$(find . -maxdepth 3 -name "index.html" -not -path "./node_modules/*" -not -path "./android/*" | head -n 1)
-            if [ -n "$FOUND_HTML" ]; then
-              WEB_SRC=$(dirname "$FOUND_HTML")
-            fi
-          fi
-          cp -r "$WEB_SRC"/* www/ 2>/dev/null || true
-          cp -r "$WEB_SRC"/.[!.]* www/ 2>/dev/null || true
-          rm -rf www/.github www/.git www/node_modules www/android www/www
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "Suite Medica MP4404" "com.drnavarrete.suitemedica" --web-dir="www"
-          npx cap add android
+          cp *.html *.png *.webmanifest *.js www/ 2>/dev/null || true
+          npm init -y || true
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/geolocation@6 @capacitor/camera@6 @capacitor/motion@6
+          npx cap init "Suite Medica MP4404" "ar.com.navarrete.suitemedica" --web-dir=www || true
+          npx cap add android || true
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let s = fs.readFileSync(p, "utf8");
+            const perms = `
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+              <uses-permission android:name="android.permission.BODY_SENSORS" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+              <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+              <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+              <queries>
+                <package android:name="com.whatsapp" />
+                <package android:name="com.whatsapp.w4b" />
+                <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
+                <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/pdf" /></intent>
+                <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="mailto" /></intent>
+              </queries>
+            `;
+            if (!s.includes("HIGH_SAMPLING_RATE_SENSORS")) {
+              s = s.replace("<application", perms + "\n    <application android:requestLegacyExternalStorage=\"true\"");
+              fs.writeFileSync(p, s);
+            }
+          '
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            function walk(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (entry.name === "MainActivity.java") {
+                  let code = fs.readFileSync(full, "utf8");
+                  if (!code.includes("AndroidPrintBridge")) {
+                    const bridge = `
+            public class AndroidPrintBridge {
+              @android.webkit.JavascriptInterface
+              public void requestAllPermissions() {
+                runOnUiThread(() -> {
+                  try {
+                    java.util.List<String> perms = new java.util.ArrayList<>();
+                    perms.add(android.Manifest.permission.CAMERA);
+                    perms.add(android.Manifest.permission.RECORD_AUDIO);
+                    perms.add(android.Manifest.permission.ACCESS_FINE_LOCATION);
+                    perms.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                      perms.add(android.Manifest.permission.READ_MEDIA_IMAGES);
+                    } else {
+                      perms.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
+                      perms.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
+                    }
+                    requestPermissions(perms.toArray(new String[0]), 1001);
+                  } catch (Exception ignored) {}
+                });
+              }
+              @android.webkit.JavascriptInterface
+              public String getNativeLocation() {
+                try {
+                  android.location.LocationManager lm = (android.location.LocationManager) getSystemService(android.content.Context.LOCATION_SERVICE);
+                  android.location.Location best = null;
+                  for (String prov : lm.getProviders(true)) {
+                    try {
+                      android.location.Location l = lm.getLastKnownLocation(prov);
+                      if (l != null && (best == null || l.getAccuracy() < best.getAccuracy())) best = l;
+                    } catch (SecurityException ignored) {}
+                  }
+                  if (best != null) return best.getLatitude() + "," + best.getLongitude() + "," + best.getAccuracy();
+                } catch (Exception ignored) {}
+                return "";
+              }
+              @android.webkit.JavascriptInterface
+              public void saveAndOpenPdf(final String fileName, final String base64Data) {
+                runOnUiThread(() -> {
+                  try {
+                    byte[] bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT);
+                    java.io.File dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS);
+                    if (dir == null) dir = getCacheDir();
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File outFile = new java.io.File(dir, fileName);
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile);
+                    fos.write(bytes);
+                    fos.flush();
+                    fos.close();
+                    try {
+                      java.io.File dlDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                      if (dlDir != null && (dlDir.exists() || dlDir.mkdirs())) {
+                        java.io.File pubFile = new java.io.File(dlDir, fileName);
+                        java.io.FileOutputStream pfos = new java.io.FileOutputStream(pubFile);
+                        pfos.write(bytes);
+                        pfos.flush();
+                        pfos.close();
+                      }
+                    } catch (Exception ignored) {}
+                    android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", outFile);
+                    android.content.Intent viewIntent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                    viewIntent.setDataAndType(uri, fileName.endsWith(".pdf") ? "application/pdf" : "*/*");
+                    viewIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(android.content.Intent.createChooser(viewIntent, "Abrir / Imprimir " + fileName));
+                  } catch (Exception e) {
+                    printDocument(fileName);
+                  }
+                });
+              }
+              @android.webkit.JavascriptInterface
+              public void printDocument(final String jobName) {
+                runOnUiThread(() -> {
+                  try {
+                    android.webkit.WebView wv = getBridge().getWebView();
+                    android.print.PrintManager pm = (android.print.PrintManager) getSystemService(android.content.Context.PRINT_SERVICE);
+                    pm.print(jobName, wv.createPrintDocumentAdapter(jobName), new android.print.PrintAttributes.Builder().build());
+                  } catch (Exception ignored) {}
+                });
+              }
+              @android.webkit.JavascriptInterface
+              public void openWhatsApp(final String phone, final String text) {
+                runOnUiThread(() -> {
+                  try {
+                    String url = "https://api.whatsapp.com/send?" + (phone != null && !phone.isEmpty() ? "phone=" + phone + "&" : "") + "text=" + android.net.Uri.encode(text);
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                  } catch (Exception ignored) {}
+                });
+              }
+              @android.webkit.JavascriptInterface
+              public void openEmail(final String to, final String subject, final String body) {
+                runOnUiThread(() -> {
+                  try {
+                    String uri = "mailto:" + android.net.Uri.encode(to != null ? to : "") + "?subject=" + android.net.Uri.encode(subject != null ? subject : "") + "&body=" + android.net.Uri.encode(body != null ? body : "");
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse(uri));
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                  } catch (Exception ignored) {}
+                });
+              }
+              @android.webkit.JavascriptInterface
+              public void openExternal(final String url) {
+                runOnUiThread(() -> {
+                  try {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                  } catch (Exception ignored) {}
+                });
+              }
+            }
+            @Override
+            public void onStart() {
+              super.onStart();
+              try {
+                android.webkit.WebView wv = getBridge().getWebView();
+                wv.getSettings().setJavaScriptEnabled(true);
+                wv.getSettings().setDomStorageEnabled(true);
+                wv.getSettings().setGeolocationEnabled(true);
+                wv.getSettings().setAllowFileAccess(true);
+                wv.addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrintBridge");
+                wv.setWebChromeClient(new android.webkit.WebChromeClient() {
+                  @Override public void onPermissionRequest(final android.webkit.PermissionRequest request) { runOnUiThread(() -> request.grant(request.getResources())); }
+                  @Override public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback callback) { callback.invoke(origin, true, false); }
+                });
+                new AndroidPrintBridge().requestAllPermissions();
+              } catch (Exception ignored) {}
+            }
+                    `;
+                    code = code.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n" + bridge);
+                    fs.writeFileSync(full, code);
+                  }
+                }
+              }
+            }
+            walk("android/app/src/main/java");
+          '
           npx cap sync android
-
-      - name: Compilar APK debug
+      - name: Compilar APK Android
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-
-      - name: Subir APK como artefacto
-        uses: actions/upload-artifact@v4
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
         with:
-          name: suite-medica-apk
+          name: SuiteMedicaMP4404-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
