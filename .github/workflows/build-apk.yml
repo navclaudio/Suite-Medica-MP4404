@@ -24,6 +24,15 @@ jobs:
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/geolocation@6 @capacitor/camera@6 @capacitor/motion@6
           npx cap init "Suite Medica MP4404" "ar.com.navarrete.suitemedica" --web-dir=www || true
           npx cap add android || true
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="my_docs" path="." />
+              <external-path name="external_files" path="." />
+              <cache-path name="my_cache" path="." />
+          </paths>
+          EOF
           node -e '
             const fs = require("fs");
             const p = "android/app/src/main/AndroidManifest.xml";
