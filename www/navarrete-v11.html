@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<script>
+/* PUENTE APK v2 · impresión/PDF, descargas, GPS, giroscopio y permisos (solo actúa dentro del APK) */
+(function(){
+var NB=window.AndroidPrintBridge;
+window.NBPrint={app:!!NB,html:function(h,t){return false}};
+if(!NB)return;
+/* ---- PDF propio (no depende del diálogo de impresión de Android): HTML -> páginas A4 -> PDF -> Descargas/SaludOcupacional ---- */
+function nbMsg(t,err){var d=document.getElementById('__nbmsg');if(!t){if(d)d.remove();return}
+ if(!d){d=document.createElement('div');d.id='__nbmsg';d.style.cssText='position:fixed;left:12px;right:12px;bottom:70px;z-index:2147483647;padding:12px 14px;border-radius:10px;font:600 14px system-ui,sans-serif;color:#fff;text-align:center;box-shadow:0 4px 18px #0006';document.body.appendChild(d)}
+ d.style.background=err?'#991b1b':'#12304f';d.textContent=t;if(err)setTimeout(function(){nbMsg('')},6000)}
+function cssDe(doc){var out=[];
+ function sel(s){s=String(s).replace(/:root/g,'.__nb').replace(/(^|[\s,>+~(])(html|body)(?![\w-])/g,'$1.__nb');for(var i=0;i<4;i++)s=s.replace(/\.__nb\s*[>+~]?\s*\.__nb/g,'.__nb');return s}
+ function rules(rs,pr){for(var i=0;i<rs.length;i++){var r=rs[i];
+  try{
+   if(r.type===1)out.push(sel(r.selectorText)+'{'+r.style.cssText+'}');
+   else if(r.type===4){var mt=r.media.mediaText;if(/print/.test(mt)&&!/not/.test(mt))rules(r.cssRules);else if(/^\s*screen\s*$/.test(mt))continue;else{out.push('@media '+mt+'{');rules(r.cssRules);out.push('}')}}
+   else if(r.type===5||r.type===6)continue;
+   else out.push(r.cssText)}catch(e){}}}
+ for(var k=0;k<doc.styleSheets.length;k++){try{rules(doc.styleSheets[k].cssRules,0)}catch(e){}}
+ return out.join('\n')}
+function imgsADatos(doc){var L=doc.images,p=[];for(var i=0;i<L.length;i++)(function(im){
+ if(/^data:/.test(im.src))return;
+ p.push(new Promise(function(ok){function go(){try{var c=doc.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);im.setAttribute('src',c.toDataURL('image/png'))}catch(e){im.removeAttribute('src')}ok()}
+  if(im.complete)go();else{im.onload=go;im.onerror=function(){im.removeAttribute('src');ok()};setTimeout(ok,4000)}}))})(L[i]);return Promise.all(p)}
+function b64a(u8){var s='',n=0x8000;for(var i=0;i<u8.length;i+=n)s+=String.fromCharCode.apply(null,u8.subarray(i,i+n));return btoa(s)}
+function armarPdf(pags,W,M){ // pags: [{jpg:Uint8Array,w,h}] en px CSS
+ var k=595.28/794,PW=595.28,PH=841.89,enc=new TextEncoder(),parts=[],len=0,offs=[];
+ function put(x){var u=typeof x==='string'?enc.encode(x):x;parts.push(u);len+=u.length}
+ function obj(n,body){offs[n]=len;put(n+' 0 obj\n');put(body);put('\nendobj\n')}
+ put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+ var kids=[];for(var i=0;i<pags.length;i++)kids.push((3+i*3)+' 0 R');
+ obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Count '+pags.length+'/Kids['+kids.join(' ')+']>>');
+ for(var j=0;j<pags.length;j++){var p=pags[j],n=3+j*3,w=p.w*k,h=p.h*k,x=M*k,y=PH-M*k-h;
+  obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+PW+' '+PH+']/Resources<</XObject<</Im0 '+(n+2)+' 0 R>>>>/Contents '+(n+1)+' 0 R>>');
+  var cs='q '+w.toFixed(2)+' 0 0 '+h.toFixed(2)+' '+x.toFixed(2)+' '+y.toFixed(2)+' cm /Im0 Do Q';
+  obj(n+1,'<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream');
+  offs[n+2]=len;put((n+2)+' 0 obj\n<</Type/XObject/Subtype/Image/Width '+p.pw+'/Height '+p.ph+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+p.jpg.length+'>>\nstream\n');put(p.jpg);put('\nendstream\nendobj\n')}
+ var total=2+pags.length*3,xr=len;put('xref\n0 '+(total+1)+'\n0000000000 65535 f \n');
+ for(var q=1;q<=total;q++)put(('0000000000'+offs[q]).slice(-10)+' 00000 n \n');
+ put('trailer\n<</Size '+(total+1)+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+ var out=new Uint8Array(len),o=0;parts.forEach(function(u){out.set(u,o);o+=u.length});return out}
+
+/* ---- plan B anti-blanco: PDF de TEXTO (Helvetica, WinAnsi) cuando el dibujo sale vacío ---- */
+function extractText(root){var out=[],B=/^(P|DIV|H[1-6]|TR|LI|UL|OL|TABLE|SECTION|ARTICLE|HEADER|FOOTER|BLOCKQUOTE|PRE|FIELDSET)$/;
+ (function w(n){if(n.nodeType===3){var t=n.nodeValue.replace(/\s+/g,' ');if(t.trim())out.push(t)}else if(n.nodeType===1){var tg=n.tagName;if(/^(SCRIPT|STYLE|NOSCRIPT|BUTTON|SVG|CANVAS)$/i.test(tg))return;try{if(n.hidden||n.ownerDocument.defaultView.getComputedStyle(n).display==='none')return}catch(e){}
+  if(tg==='BR'){out.push('\n');return}var b=B.test(tg);if(b)out.push('\n');
+  if(tg==='IMG'){return}
+  for(var c=n.firstChild;c;c=c.nextSibling){w(c);if(c.nodeType===1&&/^(TD|TH)$/.test(c.tagName))out.push('  |  ')}
+  if(b)out.push('\n')}})(root);
+ return out.join('').replace(/[ \t]+\n/g,'\n').replace(/\n[ \t]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+function armarPdfTexto(txt){
+ var FS=10,LH=13.5,PW=595.28,PH=841.89,MX=48,MY=52,maxW=PW-2*MX,cw=FS*0.54,per=Math.floor(maxW/cw),lines=[];
+ var map={'‘':"'",'’':"'",'“':'"','”':'"','–':'-','—':'-','•':'-','…':'...',' ':' ','→':'->','✓':'v','✔':'v'};
+ String(txt).split('\n').forEach(function(l){l=l.replace(/./g,function(c){return map[c]||c});if(!l.trim()){lines.push('');return}
+  var cur='';l.split(' ').forEach(function(wd){while(wd.length>per){if(cur){lines.push(cur);cur=''}lines.push(wd.slice(0,per));wd=wd.slice(per)}
+   if((cur+' '+wd).trim().length>per){lines.push(cur);cur=wd}else cur=(cur?cur+' ':'')+wd});if(cur)lines.push(cur)});
+ var perPage=Math.floor((PH-2*MY)/LH),pages=[];for(var i=0;i<lines.length;i+=perPage)pages.push(lines.slice(i,i+perPage));if(!pages.length)pages=[['(documento vacío)']];
+ var enc=new TextEncoder(),parts=[],len=0,offs=[];
+ function put(x){var u=typeof x==='string'?enc.encode(x):x;parts.push(u);len+=u.length}
+ function obj(n,b){offs[n]=len;put(n+' 0 obj\n');put(b);put('\nendobj\n')}
+ function lat1(s){var u=new Uint8Array(s.length);for(var q=0;q<s.length;q++){var c=s.charCodeAt(q);u[q]=c<256?c:63}return u}
+ function esc(s){return s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
+ put('%PDF-1.4\n');var kids=[];for(var p=0;p<pages.length;p++)kids.push((4+p*2)+' 0 R');
+ obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Count '+pages.length+'/Kids['+kids.join(' ')+']>>');
+ obj(3,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>');
+ for(var g=0;g<pages.length;g++){var n=4+g*2,cs='BT /F1 '+FS+' Tf '+LH+' TL '+MX+' '+(PH-MY)+' Td ';
+  pages[g].forEach(function(l){cs+='('+esc(l)+') Tj T* '});cs+='ET';var cb=lat1(cs);
+  obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+PW+' '+PH+']/Resources<</Font<</F1 3 0 R>>>>/Contents '+(n+1)+' 0 R>>');
+  offs[n+1]=len;put((n+1)+' 0 obj\n<</Length '+cb.length+'>>\nstream\n');put(cb);put('\nendstream\nendobj\n')}
+ var total=3+pages.length*2,xr=len;put('xref\n0 '+(total+1)+'\n0000000000 65535 f \n');
+ for(var z=1;z<=total;z++)put(('0000000000'+offs[z]).slice(-10)+' 00000 n \n');
+ put('trailer\n<</Size '+(total+1)+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+ var out=new Uint8Array(len),o=0;parts.forEach(function(u){out.set(u,o);o+=u.length});return out}
+function paginaBlanca(cv){try{if(window.NBForceBlank)return true;var s=document.createElement('canvas');s.width=80;s.height=Math.max(8,Math.round(80*cv.height/cv.width));var x=s.getContext('2d');x.drawImage(cv,0,0,s.width,s.height);var d=x.getImageData(0,0,s.width,s.height).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]<235||d[i+1]<235||d[i+2]<235)n++;return n<3}catch(e){return false}}
+function htmlAPdf(html){return new Promise(function(res,rej){
+ var W=794,M=40,CW=W-2*M,CH=1123-2*M,S=2,f=document.createElement('iframe');
+ f.setAttribute('sandbox','allow-same-origin');f.style.cssText='position:fixed;left:-20000px;top:0;width:'+CW+'px;height:800px;border:0;visibility:hidden';
+ var fin=false;function limp(){try{f.remove()}catch(e){}}
+ f.onload=function(){if(fin)return;fin=true;setTimeout(function(){try{
+  var doc=f.contentDocument;
+  imgsADatos(doc).then(function(){
+   var css=cssDe(doc),bd=doc.body,attrs='',ha=doc.documentElement.attributes,ba=bd.attributes,i2,bcls=bd.className||'',bsty=bd.getAttribute('style')||'';
+   for(i2=0;i2<ha.length;i2++)if(!/^(class|style|lang)$/.test(ha[i2].name))attrs+=' '+ha[i2].name+'="'+String(ha[i2].value).replace(/"/g,'&quot;')+'"';
+   for(i2=0;i2<ba.length;i2++)if(!/^(class|style)$/.test(ba[i2].name))attrs+=' '+ba[i2].name+'="'+String(ba[i2].value).replace(/"/g,'&quot;')+'"';
+   var innerHtml=bd.innerHTML;
+   /* se mide con el MISMO css (modo impresión) que se va a dibujar */
+   var olds=doc.querySelectorAll('style,link[rel=stylesheet]');for(i2=0;i2<olds.length;i2++)olds[i2].remove();
+   var st=doc.createElement('style');st.textContent=css;doc.head.appendChild(st);
+   bd.removeAttribute('class');bd.removeAttribute('style');bd.style.cssText='margin:0;padding:0;background:#fff';
+   bd.innerHTML='<div class="__nb '+bcls+'"'+attrs+' style="display:block;margin:8px;background:#fff;'+bsty.replace(/"/g,'&quot;')+'">'+innerHtml+'</div>';
+   var wr=bd.firstChild,h=Math.max(bd.scrollHeight,wr.scrollHeight+16),cand=[],els=wr.getElementsByTagName('*');
+   for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.height>0)cand.push(Math.round(r.bottom))}
+   cand.sort(function(a,b){return a-b});
+   if(cand.length&&cand[cand.length-1]>h)h=cand[cand.length-1]+8;
+   var txt=extractText(wr),cuts=[],st0=0;while(st0<h-2){var lim=st0+CH,en;if(h<=lim)en=h;else{en=0;for(var c=0;c<cand.length;c++){if(cand[c]>lim)break;if(cand[c]>st0+CH*0.45)en=cand[c]}if(!en)en=lim}cuts.push([st0,en]);st0=en}
+   var w=doc.createElement('div');w.innerHTML=innerHtml;var inner=new XMLSerializer().serializeToString(w).replace(/^<div[^>]*>/,'').replace(/<\/div>$/,'');
+   var res2=[],idx=0,blancas=0;
+   (function next(){if(idx>=cuts.length){limp();if(blancas===cuts.length&&txt.replace(/\s/g,'').length>20){nbMsg('Se generó el PDF en modo texto.',false);res(armarPdfTexto(txt))}else res(armarPdf(res2,W,M));return}
+    var a=cuts[idx][0],b=cuts[idx][1],H=Math.max(1,b-a);
+    var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+CW+'" height="'+H+'"><rect width="100%" height="100%" fill="#fff"/><foreignObject x="0" y="0" width="'+CW+'" height="'+H+'"><div xmlns="http://www.w3.org/1999/xhtml" style="width:'+CW+'px;height:'+H+'px;overflow:hidden;background:#fff"><div class="__nb '+(bd.className||'')+'"'+attrs+' style="display:block;margin:8px;background:#fff;'+(bd.getAttribute('style')||'').replace(/"/g,'&quot;')+';transform:translateY(-'+(a)+'px)"><style>'+css.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</style>'+inner+'</div></div></foreignObject></svg>';
+    var im=new Image();im.onload=function(){try{
+      var cv=document.createElement('canvas');cv.width=CW*S;cv.height=H*S;var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);
+      if(paginaBlanca(cv))blancas++;var d=cv.toDataURL('image/jpeg',0.88),bin=atob(d.slice(d.indexOf(',')+1)),u=new Uint8Array(bin.length);for(var q=0;q<bin.length;q++)u[q]=bin.charCodeAt(q);
+      res2.push({jpg:u,w:CW,h:H,pw:cv.width,ph:cv.height});idx++;setTimeout(next,0)}catch(e){limp();if(txt.replace(/\s/g,'').length>20){res(armarPdfTexto(txt))}else rej(e)}};
+    im.onerror=function(){limp();if(txt.replace(/\s/g,'').length>20){nbMsg('Se generó el PDF en modo texto.',false);res(armarPdfTexto(txt))}else rej(new Error('No se pudo dibujar la página '+(idx+1)))};
+    im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)})()
+  }).catch(function(e){limp();rej(e)})}catch(e){limp();rej(e)}},350)};
+ document.body.appendChild(f);f.srcdoc=String(html)})}
+function nombrePdf(t){var d=new Date(),p=function(n){return('0'+n).slice(-2)};
+ return(String(t||document.title||'Documento').replace(/[^\w\- áéíóúñÁÉÍÓÚÑ]/g,'').trim().replace(/\s+/g,'_').slice(0,60)||'Documento')+'_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'.pdf'}
+window.NBPdf=htmlAPdf;
+NBPrint.html=function(h,t){
+ nbMsg('⏳ Generando PDF…');
+ htmlAPdf(h).then(function(u8){nbMsg('');call('saveFile',nombrePdf(t),'application/pdf',b64a(u8))})
+ .catch(function(e){nbMsg('No se pudo armar el PDF ('+(e&&e.message||e)+'). Abriendo impresión de Android…',true);try{NB.printHtml(String(h),String(t||document.title||'Documento'))}catch(x){}});
+ return true};
+function call(m){try{if(typeof NB[m]==='function')return NB[m].apply(NB,[].slice.call(arguments,1))}catch(e){}return undefined}
+call('requestAllPermissions');
+function openExt(u){u=String(u||'');if(!u)return;if(NB.openExternal)call('openExternal',u);else location.href=u}
+window.NBOpenExt=openExt;
+
+/* ---- imprimir la página actual (con los valores cargados y las firmas) ---- */
+function cleanDoc(){
+ var c=document.documentElement.cloneNode(true);
+ var s=document.querySelectorAll('input,textarea,select'),d=c.querySelectorAll('input,textarea,select');
+ for(var i=0;i<s.length&&i<d.length;i++){var a=s[i],b=d[i];
+  if(a.tagName==='TEXTAREA')b.textContent=a.value;
+  else if(a.tagName==='SELECT'){for(var k=0;k<b.options.length;k++){if(k===a.selectedIndex)b.options[k].setAttribute('selected','');else b.options[k].removeAttribute('selected')}}
+  else if(a.type==='checkbox'||a.type==='radio'){if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked')}
+  else if(a.type!=='file'&&a.type!=='password')b.setAttribute('value',a.value)}
+ var cs=document.querySelectorAll('canvas'),cd=c.querySelectorAll('canvas');
+ for(var j=0;j<cs.length&&j<cd.length;j++){try{var im=document.createElement('img');im.src=cs[j].toDataURL();im.style.maxWidth='100%';cd[j].parentNode.replaceChild(im,cd[j])}catch(e){}}
+ var sc=c.querySelectorAll('script');for(var x=0;x<sc.length;x++)sc[x].parentNode.removeChild(sc[x]);
+ return '<!DOCTYPE html>'+c.outerHTML}
+window.print=function(){NBPrint.html(cleanDoc(),document.title)};
+
+/* ---- ventanas nuevas: informes para imprimir y enlaces externos ---- */
+var _open=window.open;
+window.open=function(u){
+ u=u==null?'':String(u);
+ if(!u||u==='about:blank'){
+  var buf='',doc={title:'',write:function(){buf+=[].join.call(arguments,'')},writeln:function(){buf+=[].join.call(arguments,'')+'\n'},open:function(){buf='';return doc},close:function(){}};
+  var fw={closed:false,opener:window,document:doc,focus:function(){},blur:function(){},close:function(){fw.closed=true},print:function(){NBPrint.html(buf,doc.title||document.title)}};
+  var loc={assign:openExt,replace:openExt};Object.defineProperty(loc,'href',{set:openExt,get:function(){return 'about:blank'}});
+  Object.defineProperty(fw,'location',{get:function(){return loc},set:function(x){openExt(x)}});
+  return fw}
+ var abs;try{abs=new URL(u,location.href)}catch(e){abs=null}
+ if(abs&&abs.origin!==location.origin){openExt(abs.href);return {closed:false,close:function(){},focus:function(){}}}
+ return _open.apply(window,arguments)};
+
+/* ---- descargas (Excel, Word, PDF, CSV, respaldos) ---- */
+var _rev=URL.revokeObjectURL;URL.revokeObjectURL=function(u){setTimeout(function(){try{_rev.call(URL,u)}catch(e){}},120000)};
+function save(href,name){
+ fetch(href).then(function(r){return r.blob()}).then(function(b){var fr=new FileReader();fr.onload=function(){var s=String(fr.result),i=s.indexOf(',');call('saveFile',name||'archivo',b.type||'application/octet-stream',s.slice(i+1))};fr.readAsDataURL(b)})
+ .catch(function(e){alert('No se pudo guardar el archivo: '+e.message)})}
+window.NBSave=save;
+var _click=HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click=function(){if(this.hasAttribute('download')&&/^(blob:|data:)/.test(this.href)){save(this.href,this.getAttribute('download')||'archivo');return}return _click.apply(this,arguments)};
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a');if(!a||!a.href)return;
+ if(a.hasAttribute('download')&&/^(blob:|data:)/.test(a.href)){e.preventDefault();save(a.href,a.getAttribute('download')||'archivo');return}
+ if(a.target==='_blank'||/^(mailto:|tel:|whatsapp:|geo:)/i.test(a.href)){var abs;try{abs=new URL(a.href)}catch(x){abs=null}if(abs&&abs.origin!==location.origin){e.preventDefault();openExt(abs.href)}}},true);
+
+/* ---- GPS forzado: permisos + GPS nativo + GPS del navegador, el primero que responda ---- */
+if(navigator.geolocation){
+ var G=navigator.geolocation,_gcp=G.getCurrentPosition.bind(G);
+ var nat=function(){var r=String(call('getNativeLocation')||'');if(r.indexOf(',')<0)return null;var p=r.split(',');return{coords:{latitude:+p[0],longitude:+p[1],accuracy:+p[2]||20,altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:+p[3]||Date.now()}};
+ G.getCurrentPosition=function(ok,err,opt){
+  call('requestAllPermissions');call('startLocation');
+  var done=false,t0=Date.now(),lim=Math.max(8000,(opt&&opt.timeout)||15000);
+  function fin(p){if(done)return;done=true;try{ok(p)}catch(e){}}
+  try{_gcp(fin,function(){},{enableHighAccuracy:true,timeout:lim,maximumAge:0})}catch(e){}
+  (function poll(){if(done)return;var p=nat();
+   if(p&&Date.now()-p.timestamp<120000){fin(p);return}
+   if(Date.now()-t0>lim){if(p){fin(p);return}done=true;
+    if(call('isLocationEnabled')===false&&confirm('La ubicación del celular está apagada. ¿Abrir la configuración para activarla?'))call('openLocationSettings');
+    if(err)try{err({code:3,message:'Sin señal GPS'})}catch(e){}return}
+   setTimeout(poll,500)})()};
+}
+
+/* ---- giroscopio / inclinómetro: si el navegador no entrega datos, los manda el sensor nativo ---- */
+var lastReal=0,_ael=window.addEventListener;
+_ael.call(window,'deviceorientation',function(e){if(e.isTrusted&&e.beta!=null)lastReal=Date.now()},true);
+window.__nbOri=function(a,b,g){if(Date.now()-lastReal<1500)return;var ev;
+ try{ev=new DeviceOrientationEvent('deviceorientation',{alpha:a,beta:b,gamma:g,absolute:false})}catch(x){ev=document.createEvent('Event');ev.initEvent('deviceorientation',true,true);ev.alpha=a;ev.beta=b;ev.gamma=g}
+ window.dispatchEvent(ev)};
+try{[window.DeviceOrientationEvent,window.DeviceMotionEvent].forEach(function(E){if(E){try{Object.defineProperty(E,'requestPermission',{configurable:true,writable:true,value:function(){call('startSensors');return Promise.resolve('granted')}})}catch(x){E.requestPermission=function(){call('startSensors');return Promise.resolve('granted')}}}})}catch(e){}
+window.addEventListener=function(t){if(t==='deviceorientation'||t==='deviceorientationabsolute'||t==='devicemotion')call('startSensors');return _ael.apply(this,arguments)};
+})();
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b2a6b">
+<script>
+(function(){try{if(window.AndroidPrintBridge||!/^https?:$/.test(location.protocol))return;
+if('serviceWorker' in navigator)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){})}catch(e){}})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Óptima Salud v11 - Dr Navarrete</title>
+<style>
+body{font-family:Arial;background:#0b2a6b;margin:0;padding:10px;color:#fff}
+.card{background:#fff;color:#000;border-radius:18px;padding:14px;margin:10px 0}
+input,select,textarea{width:100%;padding:12px;margin:5px 0;border:1px solid #ccc;border-radius:10px;box-sizing:border-box;font-size:15px}
+.btn{border:none;padding:13px;border-radius:12px;color:#fff;font-weight:bold;width:100%;margin:5px 0;font-size:15px;cursor:pointer}
+.verde{background:#2e7d32}.azul{background:#0b2a6b}.rojo{background:#d32f2f}.naranja{background:#ef6c00}
+.btn-oro{background:linear-gradient(180deg,#FFF700,#FFE600 45%,#FFD700)!important;color:#0b2a6b!important;box-shadow:0 0 18px #FFE600,0 0 32px rgba(255,230,0,.7);font-weight:900}
+.paciente{border:1px solid #ddd;padding:10px;border-radius:12px;margin:6px 0;background:#fafafa;color:#000}
+canvas{border:2px solid #0b2a6b;border-radius:10px;background:#fff;width:100%;touch-action:none}
+.azuloro{background:#0b2a6b!important;color:#FFE600!important;border:3px solid #FFE600!important;border-radius:20px!important;box-shadow:0 0 22px rgba(255,230,0,.6)}
+.azuloro h2,.azuloro h3{color:#FFE600!important;text-shadow:0 0 12px #FFE600,0 0 22px #FFD700}
+.azuloro label{color:#FFE600!important;font-weight:bold}
+.azuloro input,.azuloro select,.azuloro textarea{background:#132a5e!important;color:#fff!important;border:1px solid #FFE600!important}
+.foto-circulo{width:130px;height:130px;border-radius:50%;border:4px solid #FFE600;object-fit:cover;display:block;margin:0 auto;box-shadow:0 0 18px #FFE600}
+.modal-puesto{background:#fff;color:#000;padding:12px;border-radius:12px;margin:8px 0}
+.pagina{display:none!important}.pagina.activa{display:block!important}
+.barra-paginas{position:sticky;top:0;z-index:9999;background:#0b2a6b;color:#FFE600;padding:10px;border:3px solid #FFE600;border-radius:14px;text-align:center;font-weight:bold;text-shadow:0 0 12px #FFE600;box-shadow:0 0 18px rgba(255,230,0,.7)}
+.btn-pag{width:48%!important;display:inline-block!important}
+.titulo-oro{color:#FFE600;text-shadow:0 0 14px #FFE600,0 0 28px #FFD700;font-weight:900}
+.bloqueado{border:3px solid #d32f2f!important;background:#ffebee;padding:12px;border-radius:12px;color:#b71c1c;font-weight:bold;text-align:center}
+.top-paso{background:#1976D2;color:#fff;padding:12px 14px;border-radius:0 0 14px 14px;display:flex;justify-content:space-between;align-items:center}
+.titulo-paso{font-size:22px;font-weight:900;color:#0b2a6b;margin:14px 6px 10px}
+.sub-paso{font-size:12px;color:#888;margin:0 6px}
+.card-foto{background:#E3F2FD;border:2px solid #90CAF9;border-radius:14px;padding:12px;display:flex;align-items:center;gap:10px;margin:10px 0}
+.card-foto .ico{width:48px;height:48px;background:#1976D2;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;flex-shrink:0}
+.btn-foto{background:#1976D2;color:#fff;border:none;border-radius:10px;padding:10px 14px;font-weight:800}
+.seccion{font-size:16px;font-weight:900;color:#0b2a6b;margin:16px 6px 8px;display:flex;gap:6px;align-items:center}
+.fila2{display:flex;gap:8px}.fila2>div{flex:1}.fila3{display:flex;gap:8px}.fila3>div{flex:1}
+.label-mini{font-size:12px;font-weight:700;color:#0b2a6b;margin:8px 0 2px}
+.input-foto{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;background:#f9f9f9;font-size:14px;box-sizing:border-box}
+.pills{display:flex;gap:8px;margin:6px 0}.pill{flex:1;padding:10px;border:none;border-radius:20px;background:#E0E0E0;font-weight:700;cursor:pointer}.pill.activo{background:#1976D2;color:#fff}
+.card-cert{background:#E3F2FD;border:2px solid #90CAF9;border-radius:14px;padding:14px;margin:14px 0;text-align:center}
+.card-cert .huella{width:56px;height:56px;background:#1976D2;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;margin:0 auto 6px}
+.bottom-nav{position:sticky;bottom:0;background:#fff;border-top:1px solid #ddd;display:flex;justify-content:space-around;padding:8px 0;margin-top:14px}
+.bottom-nav div{text-align:center;font-size:11px;color:#666;cursor:pointer}.bottom-nav .activo{color:#1976D2;font-weight:900}
+</style>
+</head>
+<body>
+
+<div class="barra-paginas">✦ OPTIMA SALUD ✦ - <span id="tituloPagina">LOGIN - BLOQUEADO</span> <span id="candado">🔒</span></div>
+<div id="net_st" style="background:#2e7d32;color:#fff;font:bold 12px Arial;padding:5px 8px;text-align:center">🔒 Ingresá con tu usuario para sincronizar.</div><div style="padding:4px 8px;background:#eef3f9"><select id="v11_menu" onchange="v11_menu(this.value)" style="width:100%;padding:8px;font-size:15px"></select></div>
+<div style="text-align:center;margin:8px 0">
+<button class="btn azul btn-pag" onclick="cambiarPagina(-1)">⬅️ ANTERIOR</button>
+<button class="btn btn-pag btn-oro" onclick="cambiarPagina(1)">SIGUIENTE ➡️</button>
+</div>
+<div id="avisoBloqueo" class="bloqueado">🔒 TENÉS QUE INGRESAR CON TU CONTRASEÑA O HUELLA PARA USAR LAS FLECHAS. Sin login no se puede entrar.</div>
+
+<div class="card" style="background:#0b2a6b;color:#FFE600;text-align:center;border:3px solid #FFE600;box-shadow:0 0 22px rgba(255,230,0,.7)">
+<h1 class="titulo-oro">✦ OPTIMA SALUD ✦</h1><p>DR. NAVARRETE - SALTA - MP 4404</p><p>HCUD ÚNICA - 1 DNI = 1 HISTORIA - Ley 26.529</p>
+</div>
+
+<!-- LOGIN -->
+<div class="pagina activa" id="pagLogin">
+<div class="card" style="background:#0b2a6b;color:#FFE600;text-align:center;border:3px solid #FFE600">
+<h2 class="titulo-oro">✦ OPTIMA SALUD ✦ - INGRESO SEGURO</h2>
+<div style="position:relative;width:180px;margin:10px auto">
+<img id="fotoLogin" class="foto-circulo" style="width:180px;height:180px;border-width:6px" src="">
+<div onclick="document.getElementById('inputFotoDoctor2').click()" style="position:absolute;right:0;bottom:0;width:72px;height:72px;border-radius:50%;border:4px solid #FFE600;background:#0b2a6b;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;box-shadow:0 0 14px #FFE600">
+<span id="icon2daLogin" style="font-size:22px;text-align:center;line-height:1">📷<br><small style="font-size:9px;color:#FFE600">2da foto</small></span>
+<img id="foto2daLogin" style="width:100%;height:100%;object-fit:cover;display:none">
+</div>
+</div>
+<h2 style="color:#fff">Dr. Claudio Marcelo Navarrete</h2><p style="color:#FFE600;font-weight:900">MP 4404</p>
+<label style="text-align:left;display:block;color:#FFE600">Usuario</label><input id="loginUser" value="navarrete" style="background:#132a5e;color:#fff;border:1px solid #FFE600">
+<label style="text-align:left;display:block;color:#FFE600">Contraseña de Ingreso</label><input id="loginPass" type="password" value="" placeholder="Tu contraseña de ingreso - si no la cambiaste es 1234" style="background:#132a5e;color:#fff;border:1px solid #FFE600">
+<button class="btn verde" onclick="entrarLogin()">🔓 INGRESAR</button>
+<button class="btn" style="background:#fff;color:#0b2a6b" onclick="entrarConHuella()">👆 Ingresar con Huella</button>
+<button class="btn rojo" onclick="salirLogin()">🔒 CERRAR SESIÓN / BLOQUEAR TODO</button>
+<p id="loginError" style="color:#ff8a80;font-weight:bold"></p>
+</div>
+</div>
+<input type="file" id="inputFotoDoctor2" accept="image/*" style="display:none" onchange="cargarFoto2da(this)">
+
+<!-- PAG 1 - PERFIL + BACKUP -->
+<div class="pagina" id="pag1">
+<div class="card" style="border:3px solid #0b2a6b">
+<h2>👨‍⚕️ MI PERFIL - SETUP</h2>
+<h3>📸 MI FOTO + 2DA FOTO</h3>
+<img id="fotoDoctorSetup" class="foto-circulo" src="">
+<button class="btn btn-oro" onclick="document.getElementById('inputFotoDoctor').click()">📸 SUBIR MI FOTO PRINCIPAL</button>
+<button class="btn azul" onclick="document.getElementById('inputFotoDoctor2').click()">📸 SUBIR SEGUNDA FOTO</button>
+<input type="file" id="inputFotoDoctor" accept="image/*" style="display:none" onchange="cargarFotoDoctor(this)">
+<label>Nombre:</label><input id="per_nombre" value="Dr. Claudio Marcelo Navarrete">
+<label>MP:</label><input id="per_mp" value="4404 Salta">
+<label>Especialidad:</label><input id="per_esp" value="Clínica Médica - Medicina Laboral">
+<label>WhatsApp Principal:</label><input id="per_wa1" value="3875083440">
+<label>WhatsApp Secundario:</label><input id="per_wa2" value="3875982648">
+<label>Zona:</label><input id="per_zona" value="Salta Capital y Valle de Lerma">
+<label>Dirección Consultorio:</label><input id="per_dir" placeholder="Ej: Salta Capital">
+<h3>📍 GEOLOCALIZACIÓN</h3>
+<select id="per_geo_on"><option value="SI">✅ SÍ - Guardar ubicación</option><option value="NO">❌ NO</option></select>
+<button class="btn azul" onclick="geo_capturar()">📍 CAPTURAR MI UBICACIÓN AHORA</button>
+<input id="per_geo" readonly placeholder="Sin ubicación todavía">
+<label>¿Dónde hago el control?</label>
+<select id="per_lugar"><option>CONTROL DOMICILIO</option><option>CONTROL EMPRESA</option><option>CONSULTORIO PRESENCIAL</option><option>CONTROL VIRTUAL - TELEMEDICINA</option></select>
+<h3>💰 FACTURACIÓN</h3>
+<label>Valor de Control - EDITABLE:</label><input id="fac_domicilio" type="number" value="35000">
+<label>Empresa - Combo de Atenciones:</label>
+<select id="comboEmpresa" onchange="cambiarComboEmpresa()"><option value="Consulta">Consulta</option><option value="Control" selected>Control</option><option value="Certificado">Certificado</option><option value="Urgencia">Urgencia</option><option value="Preocupacional">Preocupacional</option><option value="Periodico">Periódico / Post-Ausencia</option></select>
+<label>Control Empresa $ - Editable pero Fijo por Combo:</label><input id="fac_empresa" type="number" value="45000">
+<p style="font-size:12px" id="infoEmpresa">Combo: Control = $45.000 fijo. Si cambiás el combo, se fija solo. Pero lo podés editar a mano.</p>
+<label>Preocupacional $:</label><input id="fac_preocup" type="number" value="25000">
+<label>Periódico $:</label><input id="fac_periodico" type="number" value="20000">
+<label>Telemedicina $:</label><input id="fac_tele" type="number" value="30000">
+<label>Informe Legal / ART $:</label><input id="fac_legal" type="number" value="40000">
+<div id="fac_resumen" style="background:#e8f5e9;padding:10px;border-radius:10px;font-weight:bold">Total a facturar hoy: $0 - Controles: 0</div>
+<button class="btn verde" onclick="fac_guardar()">💾 GUARDAR MI PERFIL + VALORES</button>
+<h3>🔑 PASSWORD + BIOMÉTRICO</h3>
+<label>Password de Ingreso - ACÁ LO CAMBIÁS:</label><input id="per_pass_ingreso" type="text" placeholder="Ej: 1234 o tu nueva clave">
+<label>Password de cierre:</label><input id="per_pass" type="text" placeholder="Tocá GENERAR">
+<button class="btn naranja" onclick="gen_pass()">🔑 GENERAR PASSWORD FUERTE</button>
+<button class="btn azul" onclick="bio_probar()">👆 PROBAR HUELLA / CARA</button>
+<p id="bio_estado" style="font-weight:bold">Biométrico: Sin probar</p>
+<p style="font-size:12px">La clave de CORREGIR sigue siendo 12345678.</p>
+</div>
+<div class="card" style="border:3px solid #d32f2f;background:#fff3e0">
+<h2>💾 BACKUP + EXPORTAR</h2><p>Pacientes: <span id="backupCount">0</span> | Último: <span id="backupUltimo">Nunca</span></p>
+<button class="btn verde" onclick="bk_exportar()">📥 DESCARGAR BACKUP</button>
+<button class="btn azul" onclick="bk_copiar()">📋 COPIAR BACKUP</button>
+<button class="btn" style="background:#25D366" onclick="bk_whatsapp()">📤 COMPARTIR POR WHATSAPP</button>
+<label>RESTAURAR:</label><input type="file" accept=".json" onchange="bk_importar(this)">
+<textarea id="bk_paste" placeholder="O pegá acá el backup"></textarea>
+<button class="btn azul" onclick="bk_restaurarPegado()">🔄 RESTAURAR PEGADO</button>
+<button class="btn verde" onclick="ex_csv()">📗 CSV</button><button class="btn azul" onclick="ex_excel()">📊 EXCEL</button><button class="btn rojo" onclick="ex_pdf()">📄 PDF</button>
+</div>
+</div>
+
+<!-- PAG 2 - PERSONA COMO EN TU FOTO + IA + OBRA SOCIAL -->
+<div class="pagina" id="pag2">
+<div class="top-paso"><span>‹ Retroceso</span><b>Paso 2 de 8</b><span></span></div>
+<p class="sub-paso">Paso 2 de 8</p>
+<h2 class="titulo-paso">Persona Completa - Certificar Identidad</h2>
+<div class="card-foto">
+  <div class="ico">📷</div>
+  <div style="flex:1"><b style="color:#1976D2">Foto DNI</b><br><small>Sacar Foto DNI - Carga Automática</small><br><img id="fotoPreview" style="width:80px;height:80px;border-radius:50%;object-fit:cover;display:none;margin-top:6px;border:3px solid #FFE600"></div>
+  <button class="btn-foto" onclick="document.getElementById('inputFoto').click()">📷 Sacar Foto</button>
+  <input type="file" id="inputFoto" accept="image/*" style="display:none" onchange="cargarFotoPersona(this)">
+</div>
+<p id="fotoEstado" style="text-align:center;font-size:12px;color:#1976D2"></p>
+<div class="card" style="margin:0">
+<div class="seccion">👤 Datos Personales</div>
+<div class="label-mini">Nombre</div><input id="p2_nom" class="input-foto" placeholder="Ejemplo - Paredes, Karen Karina">
+<div class="label-mini">Documento</div><input id="p2_dni" class="input-foto" type="number" placeholder="Ejemplo - 32631898">
+<div class="label-mini">CUIL</div><input id="p2_cuil" class="input-foto" placeholder="Ejemplo - 27-32631898-1">
+<div class="fila2"><div><div class="label-mini">Fecha Nacimiento</div><input id="p2_fnac" class="input-foto" type="date" onchange="calcEdadPersona()"></div><div><div class="label-mini">Edad</div><input id="p2_edad" class="input-foto" readonly placeholder="Ejemplo"></div></div>
+<div class="label-mini">Sexo</div><select id="p2_sexo" class="input-foto"><option>Femenino</option><option>Masculino</option><option>Otro</option><option>X</option></select>
+<div class="seccion">Estado Civil</div>
+<div class="pills"><button class="pill activo" id="pill_soltero" onclick="setEstadoCivil('Soltero')">Soltero</button><button class="pill" id="pill_casado" onclick="setEstadoCivil('Casado')">Casado</button></div>
+<input id="p2_estadoCivil" type="hidden" value="Soltero">
+<div style="display:flex;gap:8px;margin-top:6px"><button class="pill" onclick="setEstadoCivil('Viudo')">Viudo</button><button class="pill" onclick="setEstadoCivil('Divorciado')">Divorciado</button><button class="pill" onclick="setEstadoCivil('Conviviente')">Conviviente</button></div>
+<div class="seccion">Nivel de Estudio</div>
+<div class="pills"><button class="pill" id="pill_primario" onclick="setNivel('Primario')">Primario</button><button class="pill activo" id="pill_secundario" onclick="setNivel('Secundario')">Secundario</button><button class="pill" id="pill_universitario" onclick="setNivel('Universitario')">Universitario</button></div>
+<input id="p2_nivel" type="hidden" value="Secundario">
+<div style="display:flex;gap:8px;margin-top:6px"><button class="pill" onclick="setNivel('Terciario')">Terciario</button><button class="pill" onclick="setNivel('Sin estudios')">Sin estudios</button></div>
+<div class="seccion">💼 Datos Laborales</div>
+<div class="label-mini">Puesto Trabajo</div><input id="p2_puesto" class="input-foto" placeholder="Ejemplo">
+<div class="label-mini">Empresa</div><input id="p2_empresa" class="input-foto" placeholder="Ejemplo">
+<div class="fila3"><div><div class="label-mini">Contacto Celular</div><input id="p2_tel" class="input-foto" placeholder="Ejemplo"></div><div><div class="label-mini">Domicilio</div><input id="p2_dir" class="input-foto" placeholder="Ejemplo"></div><div><div class="label-mini">Celular</div><input id="p2_tel2" class="input-foto" placeholder="Ejemplo"></div></div>
+<div class="fila2"><div><div class="label-mini">WhatsApp</div><input id="p2_wa" class="input-foto" placeholder="Ejemplo"></div><div><div class="label-mini">Email</div><input id="p2_email" class="input-foto" placeholder="ejemplo@email.com"></div></div>
+<div class="seccion">🏥 Obra Social / ART</div>
+<div class="label-mini">¿Tiene Obra Social?</div><select id="p2_tieneOS" class="input-foto"><option value="SI">✅ SÍ - Tiene Obra Social / Prepaga</option><option value="NO">❌ NO - Particular</option><option value="PAMI">PAMI</option><option value="ART">Solo ART</option></select>
+<div class="label-mini">Obra Social / Prepaga</div><input id="p2_os" class="input-foto" list="listaOS" placeholder="Ejemplo: OSDE, PAMI, IPS Salta">
+<datalist id="listaOS"><option value="OSDE"><option value="Swiss Medical"><option value="PAMI"><option value="IPS Salta"><option value="OSEP Salta"><option value="Galeno"><option value="Particular - Sin Obra Social"></datalist>
+<div class="fila2"><div><div class="label-mini">N° Afiliado</div><input id="p2_nroAfiliado" class="input-foto" placeholder="Ejemplo"></div><div><div class="label-mini">Plan</div><input id="p2_planOS" class="input-foto" placeholder="Ej: 410"></div></div>
+<div class="label-mini">Titular</div><select id="p2_titularOS" class="input-foto"><option>Titular</option><option>Cónyuge / Pareja</option><option>Hijo/a</option><option>Padre / Madre</option><option>Otro familiar</option></select>
+<div class="label-mini">Nombre Titular</div><input id="p2_titularNombre" class="input-foto" placeholder="Si no es titular">
+<div class="label-mini">ART</div><input id="p2_art" class="input-foto" placeholder="Ej: Prevención - Galeno ART">
+<div class="label-mini">Vencimiento Credencial</div><input id="p2_venceOS" class="input-foto" type="date">
+<div class="seccion">🩺 Salud</div>
+<div class="label-mini">Grupo Sanguíneo</div><select id="p2_grupo" class="input-foto"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option><option>No sabe</option></select>
+<div class="fila2"><div><div class="label-mini">Alergias</div><input id="p2_alergias" class="input-foto" placeholder="Ejemplo"></div><div><div class="label-mini">Medicación / Observaciones</div><input id="p2_medicacion" class="input-foto" placeholder="Ejemplo"></div></div>
+<div class="label-mini">Antecedentes</div><textarea id="p2_antecedentes" class="input-foto" placeholder="HTA, DBT, Asma, etc."></textarea>
+<div class="label-mini">Contacto Emergencia</div><input id="p2_contactoEmerg" class="input-foto" placeholder="Ejemplo">
+<div class="label-mini">Observaciones</div><input id="p2_obs" class="input-foto" placeholder="Ejemplo">
+<input id="p2_titularDNI" type="hidden"><input id="p2_obsOS" type="hidden">
+<!-- IA PUESTO -->
+<div style="background:#FFF8E1;border:3px solid #FFE600;border-radius:14px;padding:12px;margin:12px 0">
+<h3 style="color:#0b2a6b;margin:0">🤖 IA - BUSCAR PUESTO + RIESGO - GRATIS</h3>
+<p style="font-size:12px">Escribí aunque sea una palabra: chofer, docente, enfermero, albañil</p>
+<input id="puestoIA" placeholder="Ej: Chofer Camión, Docente..." oninput="buscarPuestoIA(this.value)" style="width:100%;padding:12px;border-radius:10px;border:1px solid #ccc">
+<div style="display:flex;gap:6px;margin-top:8px"><button class="btn azul" style="flex:1" onclick="buscarPuestoIA(document.getElementById('puestoIA').value)">🔍 BUSCAR</button><button class="btn naranja" style="flex:1" onclick="buscarPuestoIA('chofer')">Chofer</button><button class="btn naranja" style="flex:1" onclick="buscarPuestoIA('docente')">Docente</button></div>
+<div id="puestoSugerencias"></div>
+<div id="puestoDetalle" class="modal-puesto" style="display:none;background:#fff;padding:12px;border-radius:12px;border:2px solid #0b2a6b;margin-top:8px"></div>
+</div>
+<!-- COPIAR DATOS -->
+<div style="background:#E3F2FD;border:2px solid #1976D2;border-radius:14px;padding:12px;margin:12px 0">
+<h3 style="margin:0;color:#0b2a6b">📋 SOLO SACAR LOS DATOS DE PERSONA</h3>
+<button class="btn azul" onclick="copiarDatosPersona()">📋 COPIAR TODOS LOS DATOS DE PERSONA</button>
+<button class="btn verde" onclick="copiarDatosPersonaHCUD()">📋 COPIAR PARA PEGAR EN HCUD</button>
+<textarea id="txtDatosPersona" rows="8" style="width:100%;margin-top:8px"></textarea>
+</div>
+<div class="card-cert"><div class="huella">👆</div><b>Certifico Identidad</b><br><small>Verificá tu identidad usando la huella digital para certificar los datos ingresados.</small><br><br><button class="btn-foto" style="width:100%;padding:14px;font-size:16px" onclick="certificarIdentidad()">Certificar con Huella</button><p id="certEstado" style="font-weight:bold;color:#1976D2"></p></div>
+<p style="font-size:11px;text-align:center;color:#888">Al certificar confirmás que los datos son verídicos y aceptás la política de privacidad</p>
+<button class="btn verde" onclick="guardarPersonaCompleta()">💾 GUARDAR PERSONA COMPLETA</button>
+<div class="bottom-nav"><div onclick="mostrarPagina(0)">🏠<br>Inicio</div><div onclick="mostrarPagina(6)">📅<br>Agenda</div><div class="activo" onclick="mostrarPagina(3)">👥<br>Pacientes</div><div onclick="mostrarPagina(4)">📋<br>HCUD</div><div onclick="mostrarPagina(1)">•••<br>Más</div></div>
+</div>
+</div>
+
+<!-- PAG 3 - PACIENTES -->
+<div class="pagina" id="pag3">
+<div class="card"><h2>👥 PACIENTES</h2>
+<label>Apellido y Nombre:</label><input id="p_nom" placeholder="Paredes, Karen Karina">
+<label>DNI:</label><input id="p_dni" type="number" placeholder="32631898">
+<label>CUIL:</label><input id="p_cuil"><label>Tel / WhatsApp:</label><input id="p_tel" placeholder="387...">
+<label>Domicilio:</label><input id="p_dir" placeholder="Elio Alderete 3248">
+<label>Empresa:</label><input id="p_empresa" placeholder="Colegio Niño Jesús de Praga - Mostaza">
+<label>Grupo:</label><select id="p_grupo"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select>
+<label>Alergias:</label><input id="p_alergias" placeholder="PENICILINA - ALERTA">
+<button class="btn verde" onclick="guardarPaciente()">💾 GUARDAR PACIENTE / HCUD</button>
+<div id="listaPacientes"></div>
+<label>Elegí paciente para HCUD:</label><select id="selHistPaciente" onchange="cargarPacienteHCUD()"><option value="">-- Elegí --</option></select>
+<button class="btn azul" onclick="cambiarPagina(1)">➡️ IR A HCUD</button></div>
+</div>
+
+<!-- PAG 4 - HCUD -->
+<div class="pagina" id="pag4">
+<div class="card" id="pag-historia"><h2>❤️ HCUD v10 - COMPLETA</h2><button class="btn azul" onclick="imprimirHCUD()">🖨️ IMPRIMIR / PDF HCUD</button><h3>🔐 Historial sellado (nube)</h3><div id="v11_actos"></div>
+<label>Apellido y Nombre:</label><input id="v6_apeNom"><label>DNI:</label><input id="v6_dni"><label>CUIL:</label><input id="v6_cuil">
+<label>Fecha Nacimiento:</label><input id="v6_fnac" type="date" onchange="calcEdad()"><label>Edad:</label><input id="v6_edad" readonly>
+<label>Sexo:</label><select id="v6_sexo"><option>Femenino</option><option>Masculino</option><option>X</option></select>
+<label>Domicilio:</label><input id="v6_dom"><label>Teléfono:</label><input id="v6_tel">
+<label>Obra Social / ART:</label><input id="v6_os" placeholder="OSDE - PAMI - ART"><label>Empresa:</label><input id="v6_empresa">
+<label>Grupo:</label><select id="v6_grupo"><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select>
+<label>Motivo Consulta:</label><textarea id="v6_motivo"></textarea><label>Enfermedad Actual:</label><textarea id="v6_enfActual"></textarea>
+<label>Antecedentes:</label><textarea id="v6_antecPers"></textarea><label>Alergias:</label><input id="v6_alergias">
+<label>Medicación:</label><textarea id="v6_medic"></textarea><label>Examen Físico:</label><textarea id="v6_examen"></textarea>
+<label>Laboratorio:</label><textarea id="v6_lab"></textarea><label>Diagnóstico CIE-10:</label><input id="v6_diag" placeholder="J00 Resfrío">
+<label>CIE:</label><input id="v6_cie" placeholder="J00"><label>Tratamiento:</label><textarea id="v6_tratamiento"></textarea>
+<label>Indicaciones / Reposo:</label><textarea id="v6_indicaciones"></textarea><label>Evolución:</label><textarea id="v6_evolucion"></textarea>
+<label>Geolocalización:</label><input id="v6_geo" readonly><label>Valor a facturar $:</label><input id="v6_facturar" type="number" readonly>
+<h3>✍️ FIRMA PACIENTE</h3><div id="firmaPacienteHCUD"></div><h3>✍️ FIRMA MÉDICO</h3><div id="firmaMedicoHCUD"></div>
+<button class="btn verde" onclick="v6_guardar()">💾 GUARDAR HCUD</button>
+<button class="btn" style="background:#6a1b9a" onclick="cerrarControlFinal()">🔒 CERRAR CONTROL FINAL</button>
+<p id="v6_estado" style="font-weight:bold"></p></div>
+</div>
+
+<!-- PAG 5 -->
+<div class="pagina" id="pag5">
+<div class="card"><h2>🏥 AUSENTISMO - CIERRE LEGAL</h2>
+<label>¿Se justifica?</label><select id="v61_justifica" onchange="v61_actualizar()"><option value="SI_JUSTIFICADO">✅ SÍ JUSTIFICADO</option><option value="NO_JUSTIFICADO">❌ NO JUSTIFICADO</option><option value="NO_CORRESPONDE_OTRO_TIPO">🔄 NO CORRESPONDE</option></select>
+<label>Días:</label><input id="v61_dias" type="number" placeholder="3"><label>Desde:</label><input id="v61_desde" type="date"><label>Hasta:</label><input id="v61_hasta" type="date">
+<label>Tipo:</label><select id="v61_tipoLic"><option>Enfermedad Inculpable - Art.208 LCT</option><option>Accidente Trabajo - ART</option><option>Enfermedad Profesional</option></select>
+<textarea id="v61_leyenda" readonly rows="4" style="background:#eef3ff"></textarea>
+<button class="btn verde" onclick="v61_generar()">📄 GENERAR CIERRE LEGAL</button><div id="v61_resultado" style="display:none;background:#fff;border:2px solid #0b2a6b;padding:10px;border-radius:10px"></div></div>
+<div class="card"><h2>🫀 VITALES + GLASGOW</h2>
+<label>PAS:</label><input id="vf_pas" type="number" placeholder="130" oninput="vf_calc()"><label>PAD:</label><input id="vf_pad" type="number" placeholder="80" oninput="vf_calc()"><label>PA:</label><input id="vf_paResumen" readonly>
+<label>FC:</label><input id="vf_fc" type="number" placeholder="72"><label>FR:</label><input id="vf_fr" type="number" placeholder="16"><label>Temp:</label><input id="vf_temp" type="number" step="0.1" placeholder="36.5"><label>Sat:</label><input id="vf_sat" type="number" placeholder="98"><label>Glucemia:</label><input id="vf_glu" type="number" placeholder="110"><label>Peso:</label><input id="vf_peso" type="number" step="0.1" placeholder="70" oninput="vf_calc()"><label>Talla:</label><input id="vf_talla" type="number" placeholder="170" oninput="vf_calc()"><label>IMC:</label><input id="vf_imc" readonly>
+<label>Glasgow Ojo:</label><input id="vf_g_ojo" type="number" min="1" max="4" placeholder="4" oninput="vf_glasgow()"><label>Glasgow Verbal:</label><input id="vf_g_verbal" type="number" min="1" max="5" placeholder="5" oninput="vf_glasgow()"><label>Glasgow Motora:</label><input id="vf_g_motora" type="number" min="1" max="6" placeholder="6" oninput="vf_glasgow()"><label>Glasgow Total:</label><input id="vf_g_total" readonly>
+<label>EVA:</label><input id="vf_eva" type="number" min="0" max="10" placeholder="0"><label>Aptitud:</label><select id="vf_aptitud"><option>APTO</option><option>APTO CON RESTRICCIÓN</option><option>NO APTO TEMPORARIO</option><option>NO APTO DEFINITIVO</option></select><label>Baremo %:</label><input id="vf_baremo" type="number" placeholder="10">
+<button class="btn verde" onclick="vf_guardar()">💾 GUARDAR VITALES</button></div>
+</div>
+
+<!-- PAG 6 - AGENDA -->
+<div class="pagina" id="pag6">
+<div class="card" style="border:3px solid #0b2a6b"><h2>📅 AGENDA DE TURNOS</h2>
+<h3>🏢 CREAR EMPRESA</h3>
+<label>Nombre Empresa:</label><input id="ag_emp_nombre" placeholder="Mostaza - Colegio Niño Jesús de Praga"><label>CUIT:</label><input id="ag_emp_cuit" placeholder="30-..."><label>Dirección:</label><input id="ag_emp_dir" placeholder="Salta Capital"><label>Dueño / RRHH:</label><input id="ag_emp_contacto" placeholder="RRHH María López"><label>Tel:</label><input id="ag_emp_tel" placeholder="387..."><label>Email:</label><input id="ag_emp_email" placeholder="rrhh@empresa.com">
+<button class="btn azul" onclick="ag_crearEmpresa()">🏢 CREAR EMPRESA</button>
+<label>Elegí Empresa:</label><select id="ag_selEmpresa" onchange="ag_cargarEmpresa()"><option value="">-- Elegí Empresa --</option></select><div id="ag_listaEmpresas"></div>
+<h3>📅 AGENDAR TURNO</h3>
+<label>¿Quién pidió?</label><input id="ag_quienPid" placeholder="RRHH María López llamó 10:15"><label>Paciente:</label><input id="ag_paciente" placeholder="Paredes, Karen Karina"><label>DNI:</label><input id="ag_dni" type="number" placeholder="32631898"><label>Fecha:</label><input id="ag_fecha" type="date"><label>Hora:</label><input id="ag_hora" type="time" value="09:00">
+<label>Tipo:</label><select id="ag_tipo"><option>CONTROL AUSENTISMO - DOMICILIO</option><option>CONTROL AUSENTISMO - EMPRESA</option><option>EXAMEN PREOCUPACIONAL</option><option>EXAMEN PERIÓDICO</option><option>EXAMEN POST-AUSENCIA</option><option>CONTROL VIRTUAL - TELEMEDICINA</option><option>APTITUD LABORAL</option><option>ACCIDENTE TRABAJO - ART</option></select>
+<label>Dónde:</label><input id="ag_donde" placeholder="Elio Alderete 3248"><label>Motivo:</label><textarea id="ag_motivo"></textarea><label>Valor $:</label><input id="ag_valor" type="number" value="35000">
+<button class="btn verde" onclick="ag_guardarTurno()">📅 AGENDAR TURNO</button>
+<h3>🗓️ CALENDARIO</h3><label>Filtrar:</label><input id="ag_filtroFecha" type="date" onchange="ag_listarTurnos()">
+<button class="btn azul" onclick="ag_hoy()">📅 VER HOY</button><button class="btn azul" onclick="ag_manana()">📅 VER MAÑANA</button><button class="btn azul" onclick="ag_todos()">📅 VER TODOS</button><div id="ag_listaTurnos"></div>
+<h3>📤 AVISOS</h3><div id="ag_avisoBox" style="background:#fff3e0;padding:10px;border-radius:10px;display:none"></div></div>
+</div>
+
+<div class="pagina" id="pag7">
+<div class="card" style="border:3px solid #0b2a6b"><h2>⏱️ FICHAJE DE VISITA</h2>
+<p style="font-size:13px">Al marcar <b>ENTRADA</b> se registra hora y GPS y el turno de hoy queda como <b>PRESENTE</b> automáticamente. Al marcar <b>SALIDA</b> se calculan las horas y el importe.</p>
+<label>Paciente de la visita:</label><select id="fi_pac"><option value="">-- Elegí paciente --</option></select>
+<button class="btn verde" onclick="v11entrada()">🟢 MARCAR ENTRADA</button><button class="btn azul" onclick="v11salida()">🔴 MARCAR SALIDA</button>
+<div id="fi_estado" style="margin:8px 0;font-weight:bold"></div><div id="fi_lista"></div></div>
+<div class="card"><h2>🗓️ AGENDA MENSUAL PROGRAMABLE</h2>
+<p style="font-size:12px">Solo Director/Supervisor. Crea de una vez todos los turnos del mes para un profesional.</p>
+<label>Profesional:</label><select id="am_prof"></select><label>Paciente:</label><select id="am_pac"><option value="">-- Elegí paciente --</option></select>
+<label>Mes:</label><input id="am_mes" type="month" onchange="renderAgenda()"><label>Hora:</label><input id="am_hora" type="time" value="09:00"><label>Duración (min):</label><input id="am_min" type="number" value="60">
+<label>Días de la semana:</label><div style="display:flex;flex-wrap:wrap;gap:8px;font-size:14px"><label><input type="checkbox" class="am_d" value="1" style="width:auto"> Lun</label><label><input type="checkbox" class="am_d" value="2" style="width:auto"> Mar</label><label><input type="checkbox" class="am_d" value="3" style="width:auto"> Mié</label><label><input type="checkbox" class="am_d" value="4" style="width:auto"> Jue</label><label><input type="checkbox" class="am_d" value="5" style="width:auto"> Vie</label><label><input type="checkbox" class="am_d" value="6" style="width:auto"> Sáb</label><label><input type="checkbox" class="am_d" value="0" style="width:auto"> Dom</label></div>
+<button class="btn verde" onclick="v11generar()">📅 GENERAR AGENDA DEL MES</button><div id="am_lista"></div></div>
+</div>
+<div class="pagina" id="pag8">
+<div class="card" style="border:3px solid #0b2a6b"><h2>💲 LIQUIDACIÓN DE HORAS Y VISITAS</h2>
+<label>Mes:</label><input id="li_mes" type="month" onchange="v11liq()">
+<div id="li_box"></div>
+<button class="btn azul" onclick="v11liqPrint()">🖨️ IMPRIMIR / PDF</button><button class="btn azul" onclick="v11liqCsv()">📊 EXPORTAR CSV</button></div>
+</div>
+<div class="pagina" id="pag9">
+<div class="card" style="border:3px solid #0b2a6b"><h2>🔑 MI CUENTA</h2>
+<label>Nueva contraseña (mín. 8):</label><input id="mc_pw" type="password" autocomplete="new-password"><button class="btn azul" onclick="v11miClave()">🔑 CAMBIAR MI CLAVE</button>
+<h3>✍️ Mi firma</h3><div id="eq_firma_estado"></div>
+<canvas id="fm_c" width="500" height="180" style="width:100%;max-width:500px;border:2px dashed #0b2a6b;background:#fff;touch-action:none"></canvas>
+<div><button class="btn azul" onclick="v11firmaLimpiar()">🧹 Limpiar</button><button class="btn verde" onclick="v11firmaGuardar()">💾 GUARDAR FIRMA</button></div>
+<label>o subir imagen de tu firma:</label><input type="file" accept="image/*" onchange="v11firmaImg(this)">
+<button class="btn azul" onclick="v11sync()">☁️ SINCRONIZAR AHORA</button></div>
+<div class="card" id="eq_dir" style="display:none"><h2>👥 EQUIPO (Director)</h2>
+<label>Email (será su usuario):</label><input id="eq_em" type="email"><label>Contraseña inicial (mín. 8):</label><input id="eq_pw"><label>Nombre y apellido:</label><input id="eq_nm"><label>Profesión:</label><input id="eq_pr" placeholder="Médico / Enfermero / Kinesiólogo"><label>Matrícula:</label><input id="eq_mat"><label>Rol:</label><select id="eq_rol"><option value="profesional">Profesional</option><option value="supervisor">Supervisor</option><option value="director">Director</option></select>
+<button class="btn verde" onclick="v11alta()">➕ CREAR USUARIO</button><div id="eq_lista"></div></div>
+</div>
+<div class="pagina" id="pag10">
+<div class="card" style="border:3px solid #0b2a6b"><h2>👁️ EN VIVO · lo que registra el equipo</h2>
+<label>Filtrar:</label><select id="vivo_f" onchange="v11vivo()"><option value="">Todo</option><option value="evolucion">Actos</option><option value="fichaje">Fichajes</option><option value="turno">Turnos</option><option value="paciente">Pacientes</option><option value="acceso">Accesos</option></select>
+<div id="vivo_box"></div>
+<h3>🔐 Verificar cadena inalterable</h3><button class="btn azul" onclick="v11verificar()">🔎 VERIFICAR INTEGRIDAD</button><div id="audit_box"></div></div>
+</div>
+
+<script>
+// ===== SEGURIDAD REAL =====
+let estaLogueado=false; let paginaActual=0;
+let titulosPaginas={0:'LOGIN - BLOQUEADO',1:'Página 1 de 6 - Mi Perfil',2:'Página 2 de 6 - Persona',3:'Página 3 de 6 - Pacientes',4:'Página 4 de 6 - HCUD',5:'Página 5 de 6 - Ausentismo + Vitales',6:'Página 6 de 6 - Agenda'};
+function getClaveIngreso(){ return localStorage.getItem('claveIngreso') || '1234'; }
+function mostrarPagina(n){
+  if(!estaLogueado && n!==0){ sonido('error'); document.getElementById('avisoBloqueo').style.display='block'; alert('⛔ BLOQUEADO - Tenés que ingresar con contraseña o huella primero. Las flechas NO funcionan sin login.'); n=0; }
+  if(n<0)n=0; if(n>6)n=6; paginaActual=n;
+  document.querySelectorAll('.pagina').forEach(p=>p.classList.remove('activa'));
+  let id = n===0 ? 'pagLogin' : 'pag'+n; let el=document.getElementById(id); if(el) el.classList.add('activa');
+  let t=document.getElementById('tituloPagina'); if(t) t.innerText=titulosPaginas[n];
+  document.getElementById('candado').innerText = estaLogueado ? '🔓' : '🔒';
+  document.getElementById('avisoBloqueo').style.display = estaLogueado ? 'none' : 'block';
+  window.scrollTo(0,0); if(n!==0) sonido('entrar');
+}
+function cambiarPagina(dir){ mostrarPagina(paginaActual+dir); }
+function entrarLogin(){ let pass=document.getElementById('loginPass').value.trim(); let claveReal=getClaveIngreso(); if(pass===''){ document.getElementById('loginError').innerText='⛔ Escribí tu contraseña'; sonido('error'); return; } if(pass!==claveReal){ document.getElementById('loginError').innerText='⛔ Contraseña incorrecta'; sonido('error'); alert('⛔ Contraseña incorrecta'); return; } estaLogueado=true; document.getElementById('loginError').innerText=''; sonido('cierre'); alert('✅ Bienvenido Dr. Navarrete'); mostrarPagina(1); }
+function entrarConHuella(){ let clave=prompt('👆 Huella - Poné tu contraseña de ingreso como respaldo:'); if(clave===getClaveIngreso()){ estaLogueado=true; sonido('cierre'); alert('✅ Huella OK'); mostrarPagina(1); } else { sonido('error'); alert('⛔ Huella / Clave incorrecta - Bloqueado'); } }
+function salirLogin(){ estaLogueado=false; document.getElementById('loginPass').value=''; sonido('salir'); alert('🔒 Sesión cerrada - Todo bloqueado'); mostrarPagina(0); }
+let valoresEmpresaFijos={Consulta:40000,Control:45000,Certificado:30000,Urgencia:50000,Preocupacional:25000,Periodico:20000};
+function cambiarComboEmpresa(){ let c=document.getElementById('comboEmpresa').value; let f=valoresEmpresaFijos[c]; document.getElementById('fac_empresa').value=f; document.getElementById('infoEmpresa').innerText='Combo: '+c+' = $'+f+' fijo. Si cambiás el combo, se fija solo. Pero lo podés editar a mano.'; }
+function cargarFotoDoctor(input){ let f=input.files[0]; if(!f) return; let r=new FileReader(); r.onload=e=>{ document.getElementById('fotoLogin').src=e.target.result; document.getElementById('fotoDoctorSetup').src=e.target.result; localStorage.setItem('fotoDoctor',e.target.result); sonido('guardar'); alert('✅ Foto principal guardada'); }; r.readAsDataURL(f); }
+function cargarFoto2da(input){ let f=input.files[0]; if(!f) return; let r=new FileReader(); r.onload=e=>{ let img=document.getElementById('foto2daLogin'); img.src=e.target.result; img.style.display='block'; document.getElementById('icon2daLogin').style.display='none'; localStorage.setItem('fotoDoctor2da',e.target.result); sonido('guardar'); alert('✅ 2da foto guardada'); }; r.readAsDataURL(f); }
+let audioCtx=null;
+function sonido(tipo){ try{ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); let t=audioCtx.currentTime; function bip(freq,inicio,dur){ let o=audioCtx.createOscillator(),g=audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination); o.frequency.value=freq; g.gain.setValueAtTime(0.0001,t+inicio); g.gain.exponentialRampToValueAtTime(0.25,t+inicio+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+inicio+dur); o.start(t+inicio); o.stop(t+inicio+dur+0.05); } if(tipo==='entrar'){bip(880,0,0.15);} if(tipo==='guardar'){bip(660,0,0.12);bip(880,0.15,0.18);} if(tipo==='cierre'){bip(523,0,0.15);bip(659,0.15,0.15);bip(784,0.3,0.3);bip(1046,0.6,0.4);} if(tipo==='salir'){bip(880,0,0.15);bip(660,0.15,0.2);bip(440,0.35,0.3);} if(tipo==='error'){bip(200,0,0.3);} }catch(e){} }
+function getPacs(){ try{ return JSON.parse(localStorage.getItem('pacientesNav')||'[]'); }catch(e){ return []; } }
+function setPacs(p){ localStorage.setItem('pacientesNav', JSON.stringify(p)); bk_actualizarEstado(); listarPacientes(); }
+function a1_agregarActo(dni,tipo,texto){ let pacs=getPacs(); let i=pacs.findIndex(p=>String(p.dni)===String(dni)); if(i<0) return; if(!pacs[i].actos) pacs[i].actos=[]; pacs[i].actos.push({fecha:new Date().toLocaleString(),tipo:tipo,texto:texto,medico:'Dr Navarrete MP 4404',geo:localStorage.getItem('per_geo')||''}); localStorage.setItem('pacientesNav', JSON.stringify(pacs)); }
+// ===== PERSONA COMPLETA + PILLS + EDAD + CERTIFICAR =====
+function setEstadoCivil(v){ document.getElementById('p2_estadoCivil').value=v; if(v==='Soltero'){ document.getElementById('pill_soltero').classList.add('activo'); document.getElementById('pill_casado').classList.remove('activo'); } if(v==='Casado'){ document.getElementById('pill_casado').classList.add('activo'); document.getElementById('pill_soltero').classList.remove('activo'); } sonido('entrar'); }
+function setNivel(v){ document.getElementById('p2_nivel').value=v; ['pill_primario','pill_secundario','pill_universitario'].forEach(id=>document.getElementById(id).classList.remove('activo')); if(v==='Primario') document.getElementById('pill_primario').classList.add('activo'); if(v==='Secundario') document.getElementById('pill_secundario').classList.add('activo'); if(v==='Universitario') document.getElementById('pill_universitario').classList.add('activo'); sonido('entrar'); }
+function calcEdadPersona(){ let f=document.getElementById('p2_fnac').value; if(!f) return; let hoy=new Date(); let nac=new Date(f); let edad=hoy.getFullYear()-nac.getFullYear(); let m=hoy.getMonth()-nac.getMonth(); if(m<0 || (m===0 && hoy.getDate()<nac.getDate())) edad--; document.getElementById('p2_edad').value=edad+' años'; document.getElementById('v6_fnac').value=f; document.getElementById('v6_edad').value=edad+' años'; }
+function calcEdad(){ let f=document.getElementById('v6_fnac').value; if(!f) return; let hoy=new Date(); let nac=new Date(f); let edad=hoy.getFullYear()-nac.getFullYear(); if(hoy.getMonth()<nac.getMonth()||(hoy.getMonth()===nac.getMonth()&&hoy.getDate()<nac.getDate())) edad--; document.getElementById('v6_edad').value=edad+' años'; }
+function certificarIdentidad(){ let nom=document.getElementById('p2_nom').value.trim(); let dni=document.getElementById('p2_dni').value.trim(); if(!nom||!dni){ sonido('error'); alert('⛔ Primero cargá Nombre y Documento'); return; } let c=prompt('👆 Certificar Identidad - Poné tu huella o tu clave de ingreso:'); if(c===getClaveIngreso() || c==='12345678'){ document.getElementById('certEstado').innerText='✅ IDENTIDAD CERTIFICADA - '+nom+' DNI '+dni+' - '+new Date().toLocaleString(); sonido('cierre'); alert('✅ IDENTIDAD CERTIFICADA\n'+nom+' DNI '+dni); guardarPersonaCompleta(); } else { sonido('error'); alert('⛔ Huella / Clave incorrecta'); } }
+function guardarPersonaCompleta(){
+  let nom=document.getElementById('p2_nom').value.trim(), dni=document.getElementById('p2_dni').value.trim();
+  if(!nom||!dni){ sonido('error'); alert('⛔ PERSONA: Nombre y DNI son OBLIGATORIOS.'); return; }
+  let pacs=getPacs(); let ex=pacs.find(p=>String(p.dni)===String(dni));
+  let data={nom:nom,dni:dni,cuil:document.getElementById('p2_cuil').value,fnac:document.getElementById('p2_fnac').value,edad:document.getElementById('p2_edad').value,sexo:document.getElementById('p2_sexo').value,estadoCivil:document.getElementById('p2_estadoCivil').value,nivel:document.getElementById('p2_nivel').value,grupo:document.getElementById('p2_grupo').value,tel:document.getElementById('p2_tel').value,tel2:document.getElementById('p2_tel2').value,dir:document.getElementById('p2_dir').value,wa:document.getElementById('p2_wa').value,email:document.getElementById('p2_email').value,empresa:document.getElementById('p2_empresa').value,puesto:document.getElementById('p2_puesto').value,os:document.getElementById('p2_os').value,tieneOS:document.getElementById('p2_tieneOS').value,nroAfiliado:document.getElementById('p2_nroAfiliado').value,planOS:document.getElementById('p2_planOS').value,titularOS:document.getElementById('p2_titularOS').value,titularNombre:document.getElementById('p2_titularNombre').value,art:document.getElementById('p2_art').value,venceOS:document.getElementById('p2_venceOS').value,historia:{alergias:document.getElementById('p2_alergias').value,medicacion:document.getElementById('p2_medicacion').value,antecedentes:document.getElementById('p2_antecedentes').value,contactoEmerg:document.getElementById('p2_contactoEmerg').value,obs:document.getElementById('p2_obs').value},actos:ex?ex.actos:[],v6:{v6_apeNom:nom,v6_dni:dni,v6_cuil:document.getElementById('p2_cuil').value,v6_fnac:document.getElementById('p2_fnac').value,v6_edad:document.getElementById('p2_edad').value,v6_sexo:document.getElementById('p2_sexo').value,v6_dom:document.getElementById('p2_dir').value,v6_tel:document.getElementById('p2_tel').value,v6_empresa:document.getElementById('p2_empresa').value,v6_os:document.getElementById('p2_os').value+' - Afil: '+document.getElementById('p2_nroAfiliado').value+' - Plan: '+document.getElementById('p2_planOS').value,v6_grupo:document.getElementById('p2_grupo').value,v6_alergias:document.getElementById('p2_alergias').value,v6_medic:document.getElementById('p2_medicacion').value,v6_antecPers:document.getElementById('p2_antecedentes').value}};
+  if(ex) Object.assign(ex,data); else pacs.push(data); setPacs(pacs);
+  document.getElementById('p_nom').value=nom; document.getElementById('p_dni').value=dni; document.getElementById('p_cuil').value=data.cuil; document.getElementById('p_tel').value=data.tel; document.getElementById('p_dir').value=data.dir; document.getElementById('p_empresa').value=data.empresa; document.getElementById('p_alergias').value=data.historia.alergias;
+  document.getElementById('selHistPaciente').value=nom+' - DNI '+dni; cargarPacienteHCUD();
+  sonido('guardar'); alert('✅ PERSONA GUARDADA COMPLETA\n'+nom+'\nDNI '+dni+'\nNacimiento: '+data.fnac+' - '+data.edad+'\nSexo: '+data.sexo+' - Grupo: '+data.grupo+'\nObra Social: '+data.os);
+}
+function guardarPaciente(){ let nom=document.getElementById('p_nom').value.trim(), dni=document.getElementById('p_dni').value.trim(); if(!nom||!dni){ sonido('error'); alert('Nombre y DNI obligatorios'); return; } let pacs=getPacs(); let ex=pacs.find(p=>String(p.dni)===String(dni)); let data={nom:nom,dni:dni,cuil:document.getElementById('p_cuil').value,tel:document.getElementById('p_tel').value,dir:document.getElementById('p_dir').value,empresa:document.getElementById('p_empresa').value,grupo:document.getElementById('p_grupo').value,actos:ex?ex.actos:[],historia:{alergias:document.getElementById('p_alergias').value}}; if(ex) Object.assign(ex,data); else pacs.push(data); setPacs(pacs); sonido('guardar'); alert('✅ Paciente guardado'); }
+function listarPacientes(){ let pacs=getPacs(); document.getElementById('listaPacientes').innerHTML=pacs.map(p=>`<div class="paciente"><b>${p.nom}</b> - DNI ${p.dni} - ${p.empresa||''}<br>Actos: ${(p.actos||[]).length} <button onclick="elegirPaciente('${p.dni}')">Elegir</button></div>`).join('')||'Sin pacientes'; let sel=document.getElementById('selHistPaciente'); sel.innerHTML='<option value="">-- Elegí --</option>'+pacs.map(p=>`<option value="${p.nom} - DNI ${p.dni}">${p.nom} - DNI ${p.dni}</option>`).join(''); }
+function elegirPaciente(dni){ let p=getPacs().find(x=>String(x.dni)===String(dni)); if(!p) return; document.getElementById('selHistPaciente').value=p.nom+' - DNI '+p.dni; cargarPacienteHCUD(); mostrarPagina(4); }
+function cargarPacienteHCUD(){ let sel=document.getElementById('selHistPaciente'); let m=sel.value.match(/DNI\s*(\d+)/); if(!m) return; let p=getPacs().find(x=>String(x.dni)===String(m[1])); if(!p) return; document.getElementById('v6_apeNom').value=p.nom||''; document.getElementById('v6_dni').value=p.dni||''; document.getElementById('v6_cuil').value=p.cuil||''; document.getElementById('v6_dom').value=p.dir||''; document.getElementById('v6_tel').value=p.tel||''; document.getElementById('v6_empresa').value=p.empresa||''; document.getElementById('v6_grupo').value=p.grupo||'A+'; document.getElementById('v6_alergias').value=(p.historia||{}).alergias||''; if(p.v6){ Object.keys(p.v6).forEach(k=>{ let el=document.getElementById(k); if(el) el.value=p.v6[k]; }); } actualizarFacturacion(); }
+function v6_guardar(){ let dni=document.getElementById('v6_dni').value.trim(); if(!dni){ sonido('error'); alert('DNI obligatorio'); return; } let datos={}; document.querySelectorAll('#pag-historia input, #pag-historia select, #pag-historia textarea').forEach(el=>{ if(el.id) datos[el.id]=el.value; }); datos.fecha=new Date().toLocaleString(); datos.geo=document.getElementById('per_geo').value; let pacs=getPacs(); let i=pacs.findIndex(p=>String(p.dni)===String(dni)); if(i<0) pacs.push({nom:datos.v6_apeNom,dni:dni,actos:[],historia:{},v6:datos}); else pacs[i].v6=datos; localStorage.setItem('pacientesNav', JSON.stringify(pacs)); a1_agregarActo(dni,'HCUD','Diag '+datos.v6_diag); sonido('guardar'); document.getElementById('v6_estado').innerText='✅ HCUD GUARDADA'; alert('✅ Guardado'); }
+// ===== IA PUESTO - FUNCIONA =====
+let PUESTOS_IA=[
+  {nombre:'Chofer Camión', riesgo:'ALTO', color:'#d32f2f', controles:'Audiometría, Visión, ECG, Psicológico, Espirometría, Orina', ley:'Ley 24.557 - Riesgo Alto - Control anual', tareas:'Manejo larga distancia, carga, fatiga, vibraciones'},
+  {nombre:'Chofer Reparto / Delivery', riesgo:'MEDIO-ALTO', color:'#ef6c00', controles:'Audiometría, Visión, Psicológico', ley:'Riesgo Medio-Alto', tareas:'Manejo urbano, carga liviana, estrés'},
+  {nombre:'Chofer Ambulancia', riesgo:'ALTO', color:'#d32f2f', controles:'Audiometría, Visión, ECG, Psicológico', ley:'Riesgo Alto - Urgencia', tareas:'Manejo urgencia, pacientes, estrés'},
+  {nombre:'Chofer Colectivo / Transporte', riesgo:'ALTO', color:'#d32f2f', controles:'Audiometría, Visión, ECG, Psicológico', ley:'Riesgo Alto', tareas:'Transporte pasajeros'},
+  {nombre:'Docente / Maestro', riesgo:'BAJO', color:'#2e7d32', controles:'Visión, Psicológico, Voz, Audiometría', ley:'Riesgo Bajo', tareas:'Aula, voz, postura, estrés'},
+  {nombre:'Docente Nivel Inicial', riesgo:'BAJO', color:'#2e7d32', controles:'Visión, Psicológico', ley:'Riesgo Bajo', tareas:'Niños, voz, postura'},
+  {nombre:'Enfermero / Enfermera', riesgo:'MEDIO-ALTO', color:'#ef6c00', controles:'Visión, Psicológico, Hepatitis B, Vacunas', ley:'Riesgo Biológico', tareas:'Pacientes, agujas, turnos rotativos'},
+  {nombre:'Médico / Clínico', riesgo:'MEDIO', color:'#ef6c00', controles:'Visión, Psicológico, Vacunas', ley:'Riesgo Biológico', tareas:'Pacientes, guardias'},
+  {nombre:'Albañil / Construcción', riesgo:'ALTO', color:'#d32f2f', controles:'Audiometría, Espirometría, Rx Tórax, Visión, ECG', ley:'Riesgo Alto - Altura, polvo', tareas:'Altura, polvo, ruido, carga'},
+  {nombre:'Electricista', riesgo:'ALTO', color:'#d32f2f', controles:'ECG, Visión, Audiometría, Psicológico', ley:'Riesgo Eléctrico', tareas:'Altura, electricidad'},
+  {nombre:'Operario Fábrica', riesgo:'MEDIO', color:'#ef6c00', controles:'Audiometría, Visión, Espirometría', ley:'Riesgo Medio', tareas:'Ruido, máquinas, turnos'},
+  {nombre:'Operario Limpieza', riesgo:'BAJO-MEDIO', color:'#2e7d32', controles:'Visión, Espirometría', ley:'Riesgo Químico leve', tareas:'Químicos, postura'},
+  {nombre:'Administrativo / Oficina', riesgo:'BAJO', color:'#2e7d32', controles:'Visión, Psicológico, Postura', ley:'Riesgo Bajo', tareas:'PC, sedentarismo'},
+  {nombre:'Cajero / Atención al Público', riesgo:'BAJO', color:'#2e7d32', controles:'Visión, Psicológico', ley:'Riesgo Bajo', tareas:'Público, caja, postura'},
+  {nombre:'Cocinero / Gastronomía', riesgo:'MEDIO', color:'#ef6c00', controles:'Visión, Dermatológico, Manipulación alimentos', ley:'Riesgo Medio', tareas:'Calor, cortes, alimentos'},
+  {nombre:'Policía / Seguridad', riesgo:'ALTO', color:'#d32f2f', controles:'Visión, Audiometría, Psicológico, ECG', ley:'Riesgo Alto', tareas:'Armas, turnos, estrés'},
+  {nombre:'Vigilador / Seguridad Privada', riesgo:'MEDIO', color:'#ef6c00', controles:'Visión, Psicológico', ley:'Riesgo Medio', tareas:'Turnos noche'},
+  {nombre:'Agricultor / Campo', riesgo:'MEDIO-ALTO', color:'#ef6c00', controles:'Espirometría, Visión, Dermatológico', ley:'Riesgo Químico - Agroquímicos', tareas:'Sol, agroquímicos'},
+  {nombre:'Minero', riesgo:'ALTO', color:'#d32f2f', controles:'Espirometría, Rx Tórax, Audiometría', ley:'Riesgo Alto - Polvo', tareas:'Polvo, altura, ruido'},
+];
+function buscarPuestoIA(texto){
+  let box=document.getElementById('puestoSugerencias'); if(!box) return;
+  if(!texto || texto.trim().length<2){ box.innerHTML='<p style="font-size:12px;color:#666">Escribí al menos 2 letras. Ej: chofer, docen, enfer, albañil</p>'; return; }
+  let q=texto.toLowerCase().trim(); let palabras=q.split(' ');
+  let f=PUESTOS_IA.filter(p=>{ let n=p.nombre.toLowerCase(); return palabras.some(w=> n.includes(w)) || n.includes(q); });
+  if(f.length===0){ box.innerHTML=`<div style="background:#fff3e0;padding:10px;border-radius:10px"><b>No encontré "${texto}"</b><br><button class="btn naranja" onclick="crearPuestoNuevoIA('${texto}')">➕ CREAR PUESTO NUEVO: ${texto}</button></div>`; return; }
+  box.innerHTML=f.map(p=>`<div style="background:#fff;border:1px solid #ddd;padding:10px;border-radius:10px;margin:6px 0"><b>${p.nombre}</b> - <span style="color:${p.color};font-weight:900">RIESGO ${p.riesgo}</span><br><small>Controles: ${p.controles}</small><br><button class="btn verde" onclick="elegirPuestoIA(${PUESTOS_IA.indexOf(p)})">✅ VER + COPIAR + PEGAR + GUARDAR</button></div>`).join('');
+}
+function elegirPuestoIA(idx){
+  let p=PUESTOS_IA[idx];
+  let texto=`PUESTO: ${p.nombre}\nRIESGO: ${p.riesgo}\nCONTROLES: ${p.controles}\nLEY: ${p.ley}\nTAREAS: ${p.tareas}\nGenerado por IA OPTIMA SALUD - Dr. Navarrete MP 4404 - ${new Date().toLocaleString()}`;
+  let det=document.getElementById('puestoDetalle'); det.style.display='block';
+  det.innerHTML=`<h3 style="margin:0;color:#0b2a6b">✅ ${p.nombre}</h3><p><b style="color:${p.color}">RIESGO: ${p.riesgo}</b><br><b>Controles:</b> ${p.controles}<br><b>Ley:</b> ${p.ley}<br><b>Tareas:</b> ${p.tareas}</p><textarea id="txtPuestoIA" rows="6" style="width:100%">${texto}</textarea><button class="btn azul" onclick="copiarPuestoIA()">📋 COPIAR</button><button class="btn verde" onclick="pegarPuestoEnFicha()">📌 PEGAR EN FICHA / HCUD</button><button class="btn" style="background:#6a1b9a" onclick="guardarPuestoEnPersona(${idx})">💾 GRABAR EN ESTA PERSONA</button><button class="btn naranja" onclick="agregarPuestoComoBoton(${idx})">➕ AGREGAR COMO BOTÓN DE BÚSQUEDA</button><p id="puestoGuardadoMsg" style="font-weight:bold;color:#2e7d32"></p><div id="botonesPuestosGuardados" style="margin-top:8px"></div>`;
+  document.getElementById('p2_puesto').value=p.nombre; mostrarBotonesPuestosGuardados(); sonido('guardar');
+}
+function copiarPuestoIA(){ let t=document.getElementById('txtPuestoIA').value; navigator.clipboard.writeText(t).then(()=>{ sonido('guardar'); alert('✅ Puesto copiado'); }); }
+function pegarPuestoEnFicha(){ let t=document.getElementById('txtPuestoIA').value; let hcud=document.getElementById('v6_motivo'); if(hcud) hcud.value = hcud.value ? hcud.value+'\n'+t : t; let antec=document.getElementById('v6_antecPers'); if(antec) antec.value = antec.value ? antec.value+'\n'+t : t; let obs=document.getElementById('p2_obs'); if(obs) obs.value=t; sonido('guardar'); alert('✅ Pegado en Ficha / HCUD'); }
+function guardarPuestoEnPersona(idx){ let p=PUESTOS_IA[idx]; document.getElementById('p2_puesto').value=p.nombre; let guardados=JSON.parse(localStorage.getItem('puestosGuardados')||'[]'); if(!guardados.find(x=>x.nombre===p.nombre)) guardados.push(p); localStorage.setItem('puestosGuardados', JSON.stringify(guardados)); localStorage.setItem('puestoActual_'+document.getElementById('p2_dni').value, JSON.stringify(p)); document.getElementById('puestoGuardadoMsg').innerText='✅ GRABADO EN ESTA PERSONA: '+p.nombre+' - Riesgo '+p.riesgo; sonido('cierre'); try{ guardarPersonaCompleta(); }catch(e){} alert('✅ GRABADO\n'+p.nombre+' - Riesgo '+p.riesgo); }
+function agregarPuestoComoBoton(idx){ let p=PUESTOS_IA[idx]; let guardados=JSON.parse(localStorage.getItem('puestosGuardados')||'[]'); if(!guardados.find(x=>x.nombre===p.nombre)) guardados.push(p); localStorage.setItem('puestosGuardados', JSON.stringify(guardados)); mostrarBotonesPuestosGuardados(); sonido('guardar'); alert('✅ Agregado como botón: '+p.nombre); }
+function mostrarBotonesPuestosGuardados(){ let box=document.getElementById('botonesPuestosGuardados'); if(!box) return; let guardados=JSON.parse(localStorage.getItem('puestosGuardados')||'[]'); if(guardados.length===0){ box.innerHTML=''; return; } box.innerHTML='<b>🔖 Tus Puestos Guardados:</b><br>' + guardados.map(p=>`<button style="margin:4px;padding:8px 12px;border:none;border-radius:20px;background:#1976D2;color:#fff;font-weight:700" onclick="buscarPuestoIA('${p.nombre}')">${p.nombre}</button>`).join(''); }
+function crearPuestoNuevoIA(nombre){ let riesgo=prompt('Riesgo de '+nombre+'? (BAJO / MEDIO / ALTO)'); let controles=prompt('Controles de '+nombre+'? Ej: Audiometría, Visión'); if(!riesgo) riesgo='MEDIO'; let nuevo={nombre:nombre, riesgo:riesgo.toUpperCase(), color:'#1976D2', controles:controles||'Visión, Psicológico', ley:'A definir', tareas:'A definir'}; PUESTOS_IA.push(nuevo); buscarPuestoIA(nombre); alert('✅ Puesto nuevo creado: '+nombre); }
+function copiarDatosPersona(){
+  let d=`DATOS PERSONA - OPTIMA SALUD\nNombre: ${document.getElementById('p2_nom').value}\nDocumento: ${document.getElementById('p2_dni').value}\nCUIL: ${document.getElementById('p2_cuil').value}\nFecha Nacimiento: ${document.getElementById('p2_fnac').value} - Edad: ${document.getElementById('p2_edad').value}\nSexo: ${document.getElementById('p2_sexo').value} - Estado Civil: ${document.getElementById('p2_estadoCivil').value} - Nivel: ${document.getElementById('p2_nivel').value}\nPuesto: ${document.getElementById('p2_puesto').value} - Empresa: ${document.getElementById('p2_empresa').value}\nTel: ${document.getElementById('p2_tel').value} - WhatsApp: ${document.getElementById('p2_wa').value} - Email: ${document.getElementById('p2_email').value}\nDomicilio: ${document.getElementById('p2_dir').value}\nObra Social: ${document.getElementById('p2_os').value} - Afil: ${document.getElementById('p2_nroAfiliado').value} - Plan: ${document.getElementById('p2_planOS').value} - ART: ${document.getElementById('p2_art').value}\nGrupo: ${document.getElementById('p2_grupo').value} - Alergias: ${document.getElementById('p2_alergias').value}\nMedicación: ${document.getElementById('p2_medicacion').value}\nContacto Emergencia: ${document.getElementById('p2_contactoEmerg').value}\nObservaciones: ${document.getElementById('p2_obs').value}`;
+  document.getElementById('txtDatosPersona').value=d; navigator.clipboard.writeText(d).then(()=>{ sonido('guardar'); alert('✅ Datos de Persona copiados'); });
+}
+function copiarDatosPersonaHCUD(){ copiarDatosPersona(); let d=document.getElementById('txtDatosPersona').value; let hcud=document.getElementById('v6_motivo'); if(hcud) hcud.value=d; alert('✅ Pegado en HCUD'); }
+// ===== PERFIL / GEO / FACT / FIRMAS / AUSENTISMO / VITALES / BACKUP =====
+function fac_guardar(){ let per={}; ['per_nombre','per_mp','per_esp','per_wa1','per_wa2','per_zona','per_dir','per_geo','per_lugar','per_pass','fac_domicilio','fac_empresa','fac_preocup','fac_periodico','fac_tele','fac_legal','comboEmpresa'].forEach(id=>{ let el=document.getElementById(id); if(el) per[id]=el.value; }); let nuevaClave=document.getElementById('per_pass_ingreso').value.trim(); if(nuevaClave){ localStorage.setItem('claveIngreso', nuevaClave); per.claveIngreso=nuevaClave; alert('🔑 Nueva clave de ingreso guardada: '+nuevaClave); } localStorage.setItem('perfilNav', JSON.stringify(per)); sonido('guardar'); alert('✅ Perfil + Facturación guardados'); }
+function cargarPerfil(){ try{ let per=JSON.parse(localStorage.getItem('perfilNav')||'{}'); Object.keys(per).forEach(k=>{ let el=document.getElementById(k); if(el) el.value=per[k]; }); }catch(e){} }
+function geo_capturar(){ if(!navigator.geolocation){ alert('Tu celu no tiene GPS'); return; } document.getElementById('per_geo').value='Buscando GPS...'; navigator.geolocation.getCurrentPosition(pos=>{ let txt='Salta - Lat '+pos.coords.latitude.toFixed(5)+' Lon '+pos.coords.longitude.toFixed(5)+' - '+new Date().toLocaleString(); document.getElementById('per_geo').value=txt; document.getElementById('v6_geo').value=txt; localStorage.setItem('per_geo', txt); sonido('guardar'); alert('✅ Ubicación guardada'); }, err=>{ alert('No se pudo GPS. Activá ubicación.'); }); }
+function actualizarFacturacion(){ let lugar=document.getElementById('per_lugar').value; let valor=35000; if(lugar.includes('EMPRESA')) valor=parseInt(document.getElementById('fac_empresa').value||45000); else if(lugar.includes('VIRTUAL')) valor=parseInt(document.getElementById('fac_tele').value||30000); else if(lugar.includes('DOMICILIO')) valor=parseInt(document.getElementById('fac_domicilio').value||35000); document.getElementById('v6_facturar').value=valor; let hoy=JSON.parse(localStorage.getItem('facturacionHoy')||'{"total":0,"cant":0,"fecha":""}'); let hoyStr=new Date().toDateString(); if(hoy.fecha!==hoyStr) hoy={total:0,cant:0,fecha:hoyStr}; document.getElementById('fac_resumen').innerText='Total a facturar hoy: $'+hoy.total.toLocaleString()+' - Controles: '+hoy.cant; }
+function gen_pass(){ let chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#'; let pass='Navarrete-2026-'; for(let i=0;i<6;i++) pass+=chars[Math.floor(Math.random()*chars.length)]; document.getElementById('per_pass').value=pass; navigator.clipboard.writeText(pass).then(()=>{}); sonido('guardar'); alert('🔑 Password generado:\n'+pass); }
+async function bio_probar(){ try{ if(window.PublicKeyCredential){ document.getElementById('bio_estado').innerText='Biométrico: Disponible'; sonido('guardar'); alert('✅ Tu celu SÍ tiene biométrico.'); } else { document.getElementById('bio_estado').innerText='Biométrico: No disponible - Usar clave 12345678'; alert('Usar clave 12345678.'); } }catch(e){ document.getElementById('bio_estado').innerText='Biométrico: Error'; } }
+async function cerrarControlFinal(){ if(!estaLogueado){ alert('⛔ Bloqueado - Ingresá primero'); mostrarPagina(0); return; } let dni=document.getElementById('v6_dni').value.trim(); if(!dni){ sonido('error'); alert('Elegí paciente'); return; } let ok=false; if(window.PublicKeyCredential){ try{ await navigator.credentials.get({publicKey:{challenge:new Uint8Array(32), rpId:location.hostname, userVerification:'required', timeout:30000}}); ok=true; }catch(e){} } if(!ok){ let clave=prompt('🔒 Cierre legal - Poné huella o clave 12345678:'); if(clave!=='12345678' && clave!==document.getElementById('per_pass').value){ sonido('error'); alert('⛔ Clave incorrecta'); return; } ok=true; } v6_guardar(); let valor=parseInt(document.getElementById('v6_facturar').value||35000); let hoy=JSON.parse(localStorage.getItem('facturacionHoy')||'{"total":0,"cant":0,"fecha":""}'); let hoyStr=new Date().toDateString(); if(hoy.fecha!==hoyStr) hoy={total:0,cant:0,fecha:hoyStr}; hoy.total+=valor; hoy.cant+=1; localStorage.setItem('facturacionHoy', JSON.stringify(hoy)); a1_agregarActo(dni,'CIERRE FINAL LEGAL','Cierre + $'+valor); sonido('cierre'); actualizarFacturacion(); alert('🔒 CONTROL CERRADO\n💰 Facturar: $'+valor.toLocaleString()); }
+function crearPadFirma(id,titulo){ let cont=document.getElementById(id); if(!cont) return; cont.innerHTML='<p><b>'+titulo+'</b></p><canvas id="canvas_'+id+'" width="300" height="150"></canvas><br><button onclick="limpiarFirma(\''+id+'\')">Limpiar</button> <span id="info_'+id+'"></span>'; let c=document.getElementById('canvas_'+id); let ctx=c.getContext('2d'); let dib=false,pts=0; function pos(e){ let r=c.getBoundingClientRect(); let t=e.touches?e.touches[0]:e; return {x:t.clientX-r.left,y:t.clientY-r.top}; } c.addEventListener('mousedown',e=>{ dib=true; let p=pos(e); ctx.beginPath(); ctx.moveTo(p.x,p.y); }); c.addEventListener('mousemove',e=>{ if(!dib) return; let p=pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); pts++; }); window.addEventListener('mouseup',()=>{ dib=false; document.getElementById('info_'+id).innerText=pts+' puntos - Firmado'; }); c.addEventListener('touchstart',e=>{ e.preventDefault(); dib=true; let p=pos(e); ctx.beginPath(); ctx.moveTo(p.x,p.y); }); c.addEventListener('touchmove',e=>{ e.preventDefault(); if(!dib) return; let p=pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); pts++; }); c.addEventListener('touchend',()=>{ dib=false; document.getElementById('info_'+id).innerText=pts+' puntos - Firmado'; }); }
+function limpiarFirma(id){ let c=document.getElementById('canvas_'+id); c.getContext('2d').clearRect(0,0,c.width,c.height); }
+function v61_actualizar(){ let v=document.getElementById('v61_justifica').value; let el=document.getElementById('v61_leyenda'); if(v==='SI_JUSTIFICADO') el.value='AUSENTISMO JUSTIFICADO - Ley 20.744 Art.208-213, Ley 24.557, Ley 26.529.'; else if(v==='NO_JUSTIFICADO') el.value='AUSENTISMO NO JUSTIFICADO - No se constató afección incapacitante. Ley 20.744.'; else el.value='NO CORRESPONDE AUSENTISMO - Otro tipo de visita. Queda en HCUD.'; }
+function v61_generar(){ let sel=document.getElementById('selHistPaciente'); let m=sel.value.match(/DNI\s*(\d+)/); if(!m){ alert('Elegí paciente'); return; } let dni=m[1]; let pac=getPacs().find(p=>String(p.dni)===String(dni)); let just=document.getElementById('v61_justifica').value, dias=document.getElementById('v61_dias').value||'0'; let res=document.getElementById('v61_resultado'); res.style.display='block'; res.innerHTML='<b>CIERRE LEGAL</b><br>'+pac.nom+' DNI '+dni+'<br>'+just+' Días '+dias+'<br><pre style="white-space:pre-wrap">'+document.getElementById('v61_leyenda').value+'</pre>'; a1_agregarActo(dni,'CIERRE AUSENTISMO','Días '+dias+' '+just); sonido('guardar'); }
+function vf_calc(){ let pas=document.getElementById('vf_pas').value, pad=document.getElementById('vf_pad').value; if(pas&&pad) document.getElementById('vf_paResumen').value=pas+'/'+pad+' mmHg'; let peso=parseFloat(document.getElementById('vf_peso').value||0), talla=parseFloat(document.getElementById('vf_talla').value||0); if(peso&&talla) document.getElementById('vf_imc').value=(peso/((talla/100)*(talla/100))).toFixed(1)+' kg/m²'; }
+function vf_glasgow(){ let o=parseInt(document.getElementById('vf_g_ojo').value||0), v=parseInt(document.getElementById('vf_g_verbal').value||0), m=parseInt(document.getElementById('vf_g_motora').value||0); document.getElementById('vf_g_total').value=(o+v+m)+' puntos'; }
+function vf_guardar(){ let sel=document.getElementById('selHistPaciente'); let m=sel.value.match(/DNI\s*(\d+)/); if(!m){ alert('Elegí paciente'); return; } a1_agregarActo(m[1],'VITALES','PA '+document.getElementById('vf_paResumen').value+' Glasgow '+document.getElementById('vf_g_total').value); sonido('guardar'); alert('✅ Vitales guardados'); }
+function bk_getAll(){ let d={}; for(let i=0;i<localStorage.length;i++){ let k=localStorage.key(i); d[k]=localStorage.getItem(k); } d._fecha=new Date().toLocaleString(); return d; }
+function bk_actualizarEstado(){ try{ document.getElementById('backupCount').innerText=getPacs().length+' pacientes'; document.getElementById('backupUltimo').innerText=localStorage.getItem('bk_ultimo')||'Nunca'; }catch(e){} }
+function bk_exportar(){ let b=new Blob([JSON.stringify(bk_getAll(),null,2)],{type:'application/json'}); let a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='BACKUP_NAVARRETE_'+new Date().toISOString().slice(0,10)+'.json'; a.click(); localStorage.setItem('bk_ultimo', new Date().toLocaleString()); bk_actualizarEstado(); sonido('guardar'); alert('✅ Backup descargado'); }
+function bk_copiar(){ navigator.clipboard.writeText(JSON.stringify(bk_getAll())).then(()=>{ sonido('guardar'); alert('✅ Copiado'); }); }
+function bk_whatsapp(){ let t='BACKUP NAVARRETE - '+new Date().toLocaleString()+' Pacientes: '+getPacs().length; if(navigator.share) navigator.share({title:'Backup',text:t}); else window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank'); }
+function bk_importar(input){ let f=input.files[0]; if(!f) return; let r=new FileReader(); r.onload=function(e){ try{ let d=JSON.parse(e.target.result); Object.keys(d).forEach(k=>{ if(!k.startsWith('_')) localStorage.setItem(k,d[k]); }); alert('✅ Restaurado'); location.reload(); }catch(err){ alert('No es backup'); } }; r.readAsText(f); }
+function bk_restaurarPegado(){ let txt=document.getElementById('bk_paste').value.trim(); if(!txt) return; try{ let d=JSON.parse(txt); Object.keys(d).forEach(k=>{ if(!k.startsWith('_')) localStorage.setItem(k,d[k]); }); alert('✅ Restaurado'); location.reload(); }catch(e){ alert('No es backup'); } }
+function ex_csv(){ let pacs=getPacs(); let h=['Nombre','DNI','CUIL','Telefono','Domicilio','Empresa','Grupo','Diagnostico']; let rows=pacs.map(p=>{ let v=p.v6||{}; return [p.nom||'',p.dni||'',p.cuil||'',p.tel||'',p.dir||'',p.empresa||'',p.grupo||'',v.v6_diag||'']; }); let csv=h.join(';')+'\n'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(';')).join('\n'); let b=new Blob(['\ufeff'+csv],{type:'text/csv'}); let a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='PACIENTES.csv'; a.click(); }
+function ex_excel(){ ex_csv(); }
+function ex_pdf(){ let pacs=getPacs(); let w=window.open('', '_blank'); let html='<html><head><meta charset=utf-8><title>Listado de pacientes</title><style>body{font-family:Arial,sans-serif;font-size:14px;padding:8px}h1{color:#0b2a6b;font-size:20px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #444;padding:6px;text-align:left}th{background:#e8eefc}</style></head><body><h1>DR NAVARRETE MP 4404 · Listado de pacientes</h1><table><tr><th>Paciente</th><th>DNI</th><th>Empresa</th><th>Diag</th></tr>'; pacs.forEach(p=>{ let v=p.v6||{}; html+='<tr><td>'+(p.nom||'')+'</td><td>'+(p.dni||'')+'</td><td>'+(p.empresa||'')+'</td><td>'+(v.v6_diag||'')+'</td></tr>'; }); html+='</table></body></html>'; w.document.write(html); w.document.close(); setTimeout(()=>w.print(),500); }
+function cargarFotoPersona(input){ let f=input.files[0]; if(!f) return; let r=new FileReader(); r.onload=function(e){ let img=document.getElementById('fotoPreview'); img.src=e.target.result; img.style.display='block'; document.getElementById('fotoEstado').innerText='✅ Foto cargada - DNI '+document.getElementById('p2_dni').value; localStorage.setItem('fotoPersona_'+document.getElementById('p2_dni').value, e.target.result); sonido('guardar'); }; r.readAsDataURL(f); }
+function buscarNuevoPuestoOnline(){ alert('🔍 IA Local - Sin internet, busca en la base de puestos. Escribí chofer, docente, enfermero, etc.'); }
+function subirPuesto(){ alert('⬆️ Puesto subido'); sonido('guardar'); }
+function crearPuestoNuevo(){ let n=prompt('Nombre del puesto nuevo:'); if(!n) return; document.getElementById('puestoIA').value=n; buscarPuestoIA(n); sonido('guardar'); }
+</script>
+<script>
+function ag_getEmp(){ try{ return JSON.parse(localStorage.getItem('empresasNav')||'[]'); }catch(e){ return []; } }
+function ag_getTurnos(){ try{ return JSON.parse(localStorage.getItem('turnosNav')||'[]'); }catch(e){ return []; } }
+function ag_crearEmpresa(){ let nom=document.getElementById('ag_emp_nombre').value.trim(); if(!nom){ alert('Nombre empresa obligatorio'); return; } let emps=ag_getEmp(); let data={nombre:nom, cuit:document.getElementById('ag_emp_cuit').value||'', dir:document.getElementById('ag_emp_dir').value||'', contacto:document.getElementById('ag_emp_contacto').value||'', tel:document.getElementById('ag_emp_tel').value||'', email:document.getElementById('ag_emp_email').value||'', fecha:new Date().toLocaleString()}; let ex=emps.findIndex(e=>e && e.nombre===nom); if(ex>=0) emps[ex]=data; else emps.push(data); localStorage.setItem('empresasNav', JSON.stringify(emps)); sonido('guardar'); alert('✅ Empresa creada: '+nom); ag_listarEmpresas(); }
+function ag_listarEmpresas(){ let emps=ag_getEmp().filter(e=>e && e.nombre); document.getElementById('ag_listaEmpresas').innerHTML=emps.map(e=>`<div class="paciente"><b>${e.nombre}</b> - ${e.contacto||''} - Tel ${e.tel||''}<br><button onclick="ag_elegirEmpresa('${(e.nombre||'').replace(/'/g,'')}')">Elegir</button></div>`).join('')||'Sin empresas'; document.getElementById('ag_selEmpresa').innerHTML='<option value="">-- Elegí Empresa --</option>'+emps.map(e=>`<option value="${e.nombre}">${e.nombre} - ${e.contacto||''}</option>`).join(''); }
+function ag_elegirEmpresa(nom){ document.getElementById('ag_selEmpresa').value=nom; ag_cargarEmpresa(); }
+function ag_cargarEmpresa(){ let nom=document.getElementById('ag_selEmpresa').value; if(!nom) return; let e=ag_getEmp().find(x=>x && x.nombre===nom); if(!e) return; document.getElementById('ag_emp_nombre').value=e.nombre||''; document.getElementById('ag_emp_cuit').value=e.cuit||''; document.getElementById('ag_emp_dir').value=e.dir||''; document.getElementById('ag_emp_contacto').value=e.contacto||''; document.getElementById('ag_emp_tel').value=e.tel||''; document.getElementById('ag_emp_email').value=e.email||''; document.getElementById('ag_quienPid').value=(e.contacto||'')+' - Tel '+(e.tel||''); }
+function ag_guardarTurno(){ let dni=document.getElementById('ag_dni').value.trim(), pac=document.getElementById('ag_paciente').value.trim(), fecha=document.getElementById('ag_fecha').value; if(!dni||!pac||!fecha){ sonido('error'); alert('Paciente, DNI y Fecha obligatorios'); return; } let turnos=ag_getTurnos(); let data={id:Date.now(), empresa:document.getElementById('ag_selEmpresa').value||document.getElementById('ag_emp_nombre').value||'Sin empresa', quienPid:document.getElementById('ag_quienPid').value||'Sin dato', paciente:pac, dni:dni, fecha:fecha, hora:document.getElementById('ag_hora').value||'09:00', tipo:document.getElementById('ag_tipo').value, donde:document.getElementById('ag_donde').value||'Sin dato', motivo:document.getElementById('ag_motivo').value||'', valor:document.getElementById('ag_valor').value||35000, estado:'PENDIENTE', creado:new Date().toLocaleString(), geo:localStorage.getItem('per_geo')||''}; turnos.push(data); localStorage.setItem('turnosNav', JSON.stringify(turnos)); try{ a1_agregarActo(dni, 'TURNO AGENDADO - '+data.tipo, 'Empresa: '+data.empresa); }catch(e){} sonido('guardar'); ag_listarTurnos(); ag_mostrarAvisos(data); alert('✅ TURNO AGENDADO\n'+pac+'\n'+fecha+' '+data.hora); }
+function ag_listarTurnos(){ let turnos=ag_getTurnos().filter(t=>t && t.paciente && t.dni); let filtro=document.getElementById('ag_filtroFecha')?.value; let lista=turnos; if(filtro) lista=turnos.filter(t=>t.fecha===filtro); lista=lista.slice().sort((a,b)=> (a.fecha+a.hora).localeCompare(b.fecha+b.hora)); document.getElementById('ag_listaTurnos').innerHTML=lista.map(t=>{ let color=t.estado==='REALIZADO'?'#e8f5e9':t.estado==='CANCELADO'?'#ffebee':'#fff3e0'; return `<div class="paciente" style="background:${color}"><b>${t.fecha} ${t.hora} - ${t.paciente}</b> - DNI ${t.dni}<br>Empresa: ${t.empresa}<br>Pidió: ${t.quienPid}<br>Tipo: ${t.tipo}<br>Donde: ${t.donde}<br>Estado: <b>${t.estado}</b> - $ ${t.valor}<br><button onclick="ag_avisoPaciente(${t.id})">📤 AVISO PACIENTE</button><button onclick="ag_avisoEmpresa(${t.id})">📤 AVISO EMPRESA</button><button onclick="ag_marcarRealizado(${t.id})">✅ REALIZADO - VA A HCUD</button><button onclick="ag_cancelar(${t.id})">❌ CANCELAR</button></div>`; }).join('')||'Sin turnos'; }
+function ag_hoy(){ let hoy=new Date().toISOString().slice(0,10); document.getElementById('ag_filtroFecha').value=hoy; ag_listarTurnos(); }
+function ag_manana(){ let d=new Date(); d.setDate(d.getDate()+1); document.getElementById('ag_filtroFecha').value=d.toISOString().slice(0,10); ag_listarTurnos(); }
+function ag_todos(){ document.getElementById('ag_filtroFecha').value=''; ag_listarTurnos(); }
+function ag_marcarRealizado(id){ let turnos=ag_getTurnos(); let i=turnos.findIndex(t=>t.id===id); if(i<0) return; turnos[i].estado='REALIZADO'; localStorage.setItem('turnosNav', JSON.stringify(turnos)); try{ document.getElementById('p_nom').value=turnos[i].paciente; document.getElementById('p_dni').value=turnos[i].dni; document.getElementById('v6_apeNom').value=turnos[i].paciente; document.getElementById('v6_dni').value=turnos[i].dni; document.getElementById('v6_empresa').value=turnos[i].empresa; document.getElementById('v6_dom').value=turnos[i].donde; document.getElementById('v6_motivo').value=turnos[i].tipo+' - Pidió: '+turnos[i].quienPid; document.getElementById('v6_facturar').value=turnos[i].valor; }catch(e){} sonido('cierre'); ag_listarTurnos(); alert('✅ Turno REALIZADO - Cargado en HCUD'); mostrarPagina(4); }
+function ag_cancelar(id){ if(!confirm('¿Cancelar turno?')) return; let turnos=ag_getTurnos(); let i=turnos.findIndex(t=>t.id===id); if(i>=0){ turnos[i].estado='CANCELADO'; localStorage.setItem('turnosNav', JSON.stringify(turnos)); ag_listarTurnos(); } }
+function ag_mostrarAvisos(t){ let box=document.getElementById('ag_avisoBox'); box.style.display='block'; box.innerHTML=`<b>📤 AVISOS - ${t.paciente}</b><br><button class="btn" style="background:#25D366" onclick="ag_avisoPaciente(${t.id})">📤 AVISO PACIENTE</button><button class="btn azul" onclick="ag_avisoEmpresa(${t.id})">📤 AVISO EMPRESA</button>`; }
+function ag_avisoPaciente(id){ let t=ag_getTurnos().find(x=>x.id===id); if(!t) return; let texto=`Hola ${t.paciente}, turno médico:\n📅 ${t.fecha} ${t.hora}\n🏥 ${t.tipo}\n📍 ${t.donde}\nDr. Navarrete MP 4404`; if(navigator.share) navigator.share({title:'Turno', text:texto}); else window.open('https://wa.me/?text='+encodeURIComponent(texto),'_blank'); sonido('guardar'); }
+function ag_avisoEmpresa(id){ let t=ag_getTurnos().find(x=>x.id===id); if(!t) return; let texto=`AVISO EMPRESA - ${t.empresa} - ${t.paciente} DNI ${t.dni} - ${t.fecha} ${t.hora} - ${t.tipo} - Sin diagnóstico Ley 26.529 - Dr Navarrete MP 4404`; if(navigator.share) navigator.share({title:'Aviso Empresa', text:texto}); else window.open('https://wa.me/?text='+encodeURIComponent(texto),'_blank'); sonido('guardar'); }
+window.addEventListener('load', ()=>{
+  cargarPerfil(); listarPacientes(); bk_actualizarEstado(); v61_actualizar(); actualizarFacturacion(); mostrarPagina(0);
+  let _f=localStorage.getItem('fotoDoctor'); if(_f){ document.getElementById('fotoLogin').src=_f; document.getElementById('fotoDoctorSetup').src=_f; }
+  let _f2=localStorage.getItem('fotoDoctor2da'); if(_f2){ let im=document.getElementById('foto2daLogin'); im.src=_f2; im.style.display='block'; document.getElementById('icon2daLogin').style.display='none'; }
+  try{ ag_listarEmpresas(); ag_listarTurnos(); }catch(e){}
+  crearPadFirma('firmaPacienteHCUD','FIRMA PACIENTE'); crearPadFirma('firmaMedicoHCUD','FIRMA MÉDICO - Dr Navarrete MP 4404');
+  let btnC=document.createElement('button'); btnC.innerText='🛠️ CORREGIR'; btnC.style.cssText='position:fixed;top:8px;right:8px;z-index:99999;background:#d32f2f;color:#fff;border:none;border-radius:20px;padding:8px 14px;font-weight:bold';
+  btnC.onclick=()=>{ let c=prompt('Clave CORREGIR:'); if(c!=='12345678'){ sonido('error'); alert('⛔ Clave incorrecta'); return; } alert('✅ Desbloqueado.'); };
+  document.body.appendChild(btnC);
+});
+</script>
+<script>
+/* =====================================================================
+   OPTIMA SALUD v11 · capa de NUBE LEGAL sobre tu v10
+   - Usuario y clave propios por profesional (Supabase Auth)
+   - Todo se autoguarda en el equipo (con o sin señal) y se sube solo
+   - Cada registro queda inalterable en la nube: hora del servidor, autor y sello SHA-256
+   - Panel en vivo del director, fichaje con presente automático, agenda mensual y liquidación
+   ===================================================================== */
+(function () {
+'use strict';
+const U = 'https://pakgvxhfuafcdhbnrsjj.supabase.co', K = 'sb_publishable_9cgRC4PmvQXPF1duU_7E3g_Xc4slKU9';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SES_KEY = 'v11_ses', OFF_KEY = 'v11_off', DEV_KEY = 'v11_dev', CS_KEY = 'v11_cs', LAST_KEY = 'v11_last';
+const origSet = Storage.prototype.setItem;
+const lsSet = (k, v) => origSet.call(localStorage, k, v);
+const rd = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const uuid4 = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+const p2 = n => ('0' + n).slice(-2);
+const hoyL = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
+const fhS = ms => ms ? new Date(ms).toLocaleString('es-AR', { timeZone: 'America/Argentina/Salta' }) : '';
+const msg = (t, err) => { try { if (typeof sonido === 'function') sonido(err ? 'error' : 'guardar'); } catch (e) {} alert(t); };
+function canon(x) { const v = JSON.parse(JSON.stringify(x === undefined ? null : x)); const w = o => Array.isArray(o) ? '[' + o.map(w).join(',') + ']' : (o && typeof o === 'object') ? '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + w(o[k])).join(',') + '}' : JSON.stringify(o); return w(v); }
+
+let SES = rd(SES_KEY, null), ME = null, SYNCING = false, SYNC_TIMER = null, LAST_ERR = '', LAST_PERF = 0, MEM_PW = null, NOVEDADES = 0;
+const DEVICE_ID = (function () { let d = ''; try { d = localStorage.getItem(DEV_KEY) || ''; if (!d) { d = 'dev-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now().toString(36); lsSet(DEV_KEY, d); } } catch (e) { d = 'dev-sin-almacenamiento'; } return d; })();
+let db = rd(CS_KEY, {});
+db.sig = db.sig || {}; db.pend = db.pend || {}; db.meta = db.meta || {}; db.firmas = db.firmas || {}; db.rech = db.rech || {};
+db.feed = Array.isArray(db.feed) ? db.feed : []; db.users = db.users || []; db.tarifas = db.tarifas || {}; db.lastSeq = db.lastSeq || 0; db.accPend = db.accPend || [];
+let SAVE_WARNED = false;
+function saveDB(quiet) {
+  try { lsSet(CS_KEY, JSON.stringify(db)); } catch (e) { if (!SAVE_WARNED) { SAVE_WARNED = true; alert('⚠️ El equipo no tiene espacio para autoguardar. Liberá memoria o descargá un backup.'); } }
+  netBanner();
+  if (!quiet && ME) programarSync(1200);
+}
+const esDir = () => ME && ME.rol === 'director';
+const esSup = () => ME && (ME.rol === 'director' || ME.rol === 'supervisor');
+
+/* ---------- acceso a los datos de la v10 (localStorage) ---------- */
+const getP = () => rd('pacientesNav', []), getT = () => rd('turnosNav', []), getF = () => rd('fichajesNav', []), getE = () => rd('empresasNav', []);
+const putP = a => lsSet('pacientesNav', JSON.stringify(a)), putT = a => lsSet('turnosNav', JSON.stringify(a)), putF = a => lsSet('fichajesNav', JSON.stringify(a)), putE = a => lsSet('empresasNav', JSON.stringify(a));
+let UNIQ = 0; const idNum = () => Date.now() * 1000 + (UNIQ++ % 1000);
+
+/* ---------- sesión y llamadas a Supabase ---------- */
+function saveSes() { try { if (SES) lsSet(SES_KEY, JSON.stringify(SES)); else localStorage.removeItem(SES_KEY); } catch (e) {} }
+function setSesFromToken(j) { SES = { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, uid: (j.user && j.user.id) || (SES && SES.uid), email: (j.user && j.user.email) || (SES && SES.email) }; saveSes(); }
+async function tokenOk() {
+  if (!SES || !SES.rt) throw new Error('SIN_SESION');
+  if (Date.now() < SES.exp - 90000) return SES.at;
+  const r = await fetch(U + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: SES.rt }) });
+  if (!r.ok) { if (r.status === 400 || r.status === 401) { SES.at = null; SES.rt = null; saveSes(); throw new Error('SESION_VENCIDA'); } throw new Error('Red: ' + r.status); }
+  setSesFromToken(await r.json()); return SES.at;
+}
+async function nube(path, opt) {
+  opt = opt || {};
+  const at = await tokenOk();
+  const r = await fetch(U + path, { method: opt.m || 'GET', headers: Object.assign({ apikey: K, Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, opt.h || {}), body: opt.b !== undefined ? JSON.stringify(opt.b) : undefined });
+  const t = await r.text();
+  if (!r.ok) { let m = t; try { const j = JSON.parse(t); m = j.message || j.msg || j.error_description || t; } catch (e) {} const er = new Error(m || ('HTTP ' + r.status)); er.status = r.status; throw er; }
+  return t ? JSON.parse(t) : null;
+}
+
+/* ---------- qué se sube ---------- */
+function tipos() {
+  const r = ME && ME.rol;
+  if (r === 'director') return ['paciente', 'evolucion', 'turno', 'fichaje', 'protocolo', 'config', 'firma'];
+  if (r === 'supervisor' || r === 'profesional') return ['paciente', 'evolucion', 'turno', 'fichaje', 'firma'];
+  return ['firma'];
+}
+function asegurarIds() {
+  const P = getP(); let ch = false;
+  P.forEach(p => (p.actos || []).forEach(a => { if (!a.id) { a.id = 'a_' + uuid4(); ch = true; } }));
+  if (ch) putP(P);
+}
+function entidades() {
+  const E = {}, ok = tipos(), put = (t, c, dni, d) => { if (ok.includes(t)) E[t + ':' + c] = { tipo: t, clave: String(c), dni: dni ? String(dni) : null, datos: d }; };
+  asegurarIds();
+  getP().forEach(p => {
+    if (!p || !p.dni) return;
+    if (!p._stub) { const rest = Object.assign({}, p); delete rest.actos; put('paciente', p.dni, p.dni, rest); }
+    (p.actos || []).forEach(a => { if (a.id && (a.autorId === (ME && ME.id) || (!a.autorId && ME && ME.rol === 'director'))) put('evolucion', a.id, p.dni, a); });
+  });
+  getT().forEach(x => { if (x && x.id != null) put('turno', x.id, x.dni, x); });
+  getF().forEach(x => { if (x && x.id && (x.user_id === (ME && ME.id) || (ME && ME.rol === 'director'))) put('fichaje', x.id, x.dni, x); });
+  getE().forEach(e => { if (e && e.nombre) put('protocolo', e.nombre, null, e); });
+  if (esDir()) put('config', 'tarifas', null, db.tarifas || {});
+  if (ME && db.firmas[ME.id]) put('firma', ME.id, null, { img: db.firmas[ME.id] });
+  return E;
+}
+function pendientes() {
+  if (!ME) return [];
+  const E = entidades(), out = [];
+  Object.keys(E).forEach(k => {
+    const s = canon(E[k].datos);
+    if (db.sig[k] === s || db.rech[k] === s) return;
+    let p = db.pend[k];
+    if (!p || p.s !== s) p = db.pend[k] = { id: uuid4(), s: s, ts: new Date().toISOString() };
+    out.push(Object.assign({ k: k, op: 'guardar', id: p.id, ts: p.ts, s: s }, E[k]));
+  });
+  return out;
+}
+const cuentaPendientes = () => { try { return pendientes().length; } catch (e) { return 0; } };
+const filaReg = o => ({ id: o.id, tipo: o.tipo, clave: o.clave, dni: o.dni, op: o.op, datos: o.datos, creado_dispositivo: o.ts, dispositivo: DEVICE_ID });
+const rechazo = e => e.status === 403 || e.status === 400 || /row-level|violat|permission/i.test(e.message);
+async function subir() {
+  const L = pendientes(); let n = 0;
+  const ok1 = o => { db.sig[o.k] = o.s; delete db.pend[o.k]; delete db.rech[o.k]; };
+  for (let i = 0; i < L.length; i += 40) {
+    const B = L.slice(i, i + 40);
+    try { await nube('/rest/v1/registros?on_conflict=id', { m: 'POST', b: B.map(filaReg), h: { Prefer: 'resolution=ignore-duplicates,return=minimal' } }); B.forEach(ok1); n += B.length; }
+    catch (e) {
+      if (!rechazo(e)) throw e;
+      for (const o of B) {
+        try { await nube('/rest/v1/registros?on_conflict=id', { m: 'POST', b: [filaReg(o)], h: { Prefer: 'resolution=ignore-duplicates,return=minimal' } }); ok1(o); n++; }
+        catch (e2) { if (rechazo(e2)) { db.rech[o.k] = o.s; delete db.pend[o.k]; LAST_ERR = 'Registro rechazado por permisos (' + o.tipo + ')'; } else throw e2; }
+      }
+    }
+  }
+  return n;
+}
+
+/* ---------- lo que llega de la nube se vuelca en los datos de la v10 ---------- */
+function aplicarLote(R) {
+  let P = getP(), T = getT(), F = getF(), E = getE(), cP = 0, cT = 0, cF = 0, cE = 0;
+  const upsert = (A, key, val) => { const i = A.findIndex(x => String(x[key]) === String(val[key])); if (i >= 0) A[i] = val; else A.push(val); };
+  R.forEach(r => {
+    const k = r.tipo + ':' + r.clave, d = r.datos || {};
+    const propio = db.pend[k] && r.tipo !== 'evolucion' && r.tipo !== 'acceso';   // hay un cambio mío sin subir: no lo piso
+    if (!propio) {
+      if (r.tipo === 'paciente') { const i = P.findIndex(p => String(p.dni) === String(r.clave)); if (i >= 0) P[i] = Object.assign({}, d, { actos: P[i].actos || [] }); else P.push(Object.assign({}, d, { actos: [] })); cP = 1; }
+      else if (r.tipo === 'evolucion' && r.dni) {
+        let i = P.findIndex(p => String(p.dni) === String(r.dni));
+        if (i < 0) { P.push({ nom: 'Paciente DNI ' + r.dni, dni: String(r.dni), actos: [], historia: {}, _stub: true }); i = P.length - 1; }
+        const A = P[i].actos = P[i].actos || [], j = A.findIndex(a => String(a.id) === String(r.clave));
+        if (j >= 0) A[j] = d; else A.push(d);
+        cP = 1;
+      }
+      else if (r.tipo === 'turno') { upsert(T, 'id', Object.assign({}, d, { id: d.id != null ? d.id : r.clave })); cT = 1; }
+      else if (r.tipo === 'fichaje') { upsert(F, 'id', d); cF = 1; }
+      else if (r.tipo === 'protocolo') { upsert(E, 'nombre', d); cE = 1; }
+      else if (r.tipo === 'config' && r.clave === 'tarifas') db.tarifas = d;
+      else if (r.tipo === 'firma' && d.img) db.firmas[r.clave] = d.img;
+      if (r.tipo !== 'acceso' && r.tipo !== 'evolucion') db.sig[k] = canon(r.tipo === 'turno' ? Object.assign({}, d, { id: d.id != null ? d.id : r.clave }) : d);
+      else if (r.tipo === 'evolucion') db.sig[k] = canon(d);
+    }
+    db.meta[k] = { seq: r.seq, hash: r.hash, creado: r.creado, autor: r.autor_nombre };
+    db.feed.unshift({ seq: r.seq, tipo: r.tipo, op: r.op, clave: r.clave, dni: r.dni, autor: r.autor_nombre, creado: r.creado, acc: r.tipo === 'acceso' ? (d.accion || '') : '' });
+    db.lastSeq = r.seq;
+  });
+  if (db.feed.length > 300) db.feed.length = 300;
+  P.forEach(p => { if (p.actos) p.actos.sort((a, b) => String(a.iso || '').localeCompare(String(b.iso || ''))); });
+  if (cP) lsSet('pacientesNav', JSON.stringify(P)); if (cT) lsSet('turnosNav', JSON.stringify(T)); if (cF) lsSet('fichajesNav', JSON.stringify(F)); if (cE) lsSet('empresasNav', JSON.stringify(E));
+}
+async function bajar() {
+  let n = 0;
+  for (let v = 0; v < 40; v++) {
+    const R = await nube('/rest/v1/registros?select=seq,tipo,clave,dni,op,datos,autor_nombre,creado,hash&seq=gt.' + (db.lastSeq || 0) + '&order=seq.asc&limit=500');
+    if (R.length) aplicarLote(R);
+    n += R.length;
+    if (R.length < 500) break;
+  }
+  return n;
+}
+async function bajarPerfiles(force) {
+  if (!force && Date.now() - LAST_PERF < 60000) return;
+  const R = await nube('/rest/v1/perfiles?select=*&order=nombre');
+  LAST_PERF = Date.now();
+  db.users = R.map(p => ({ id: p.id, email: String(p.email || '').toLowerCase(), nombre: p.nombre || p.email || 'Usuario', profesion: p.profesion || '', matricula: p.matricula || '', telefono: p.telefono || '', rol: p.rol || 'profesional', activo: p.activo !== false }));
+  if (ME) { const yo = db.users.find(u => u.id === ME.id); if (yo) { ME = yo; guardarOffline(null, yo); } }
+}
+function escribiendo() { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+function refrescarListas() {
+  try { listarPacientes(); } catch (e) {}
+  try { ag_listarEmpresas(); } catch (e) {}
+  try { ag_listarTurnos(); } catch (e) {}
+  try { bk_actualizarEstado(); } catch (e) {}
+  try { poblarPacs(); renderFichaje(); renderAgenda(); renderLiq(); renderEquipo(); renderVivo(); renderActos(); } catch (e) {}
+}
+async function cloudSync(manual) {
+  if (SYNCING || !ME) return;
+  if (!SES || !SES.rt) {
+    if (MEM_PW && navigator.onLine !== false) {
+      try { const r = await fetch(U + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ME.email, password: MEM_PW }) }); if (r.ok) { setSesFromToken(await r.json()); MEM_PW = null; } } catch (e) {}
+    }
+    if (!SES || !SES.rt) { LAST_ERR = 'Sin sesión en la nube: cerrá sesión y volvé a ingresar con señal. Tus registros siguen guardados en el equipo.'; netBanner(); return; }
+  }
+  if (navigator.onLine === false) { netBanner(); return; }
+  SYNCING = true; netBanner();
+  try {
+    const up = await subir(), down = await bajar();
+    await bajarPerfiles(manual);
+    db.lastSyncAt = new Date().toISOString(); LAST_ERR = '';
+    saveDB(true);
+    refrescarListas();
+    if (manual) msg('☁️ Sincronizado: ' + up + ' subido(s), ' + down + ' recibido(s).');
+  } catch (e) {
+    LAST_ERR = e.message === 'SESION_VENCIDA' ? 'La sesión venció: cerrá sesión y volvé a ingresar. Tus registros siguen guardados en el equipo.' : ('Sin conexión con la nube (' + e.message + '). Se reintenta solo.');
+    saveDB(true);
+    if (manual) msg('🟠 ' + LAST_ERR, true);
+  } finally { SYNCING = false; netBanner(); }
+}
+function programarSync(ms) { clearTimeout(SYNC_TIMER); SYNC_TIMER = setTimeout(() => cloudSync(false), ms || 1500); }
+setInterval(() => { if (ME && document.visibilityState !== 'hidden') cloudSync(false); }, 12000);
+window.addEventListener('online', () => programarSync(500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') programarSync(300); });
+/* cualquier guardado de la v10 dispara la subida */
+Storage.prototype.setItem = function (k, v) { origSet.call(this, k, v); if (this === localStorage && ME && /^(pacientesNav|turnosNav|empresasNav|fichajesNav)$/.test(k)) { programarSync(1500); netBanner(); } };
+
+function netBanner() {
+  const st = $('net_st'); if (!st) return;
+  const q = ME ? cuentaPendientes() : 0, online = navigator.onLine !== false;
+  const hora = db.lastSyncAt ? new Date(db.lastSyncAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--';
+  let t;
+  if (!ME) t = '🔒 Ingresá con tu usuario para sincronizar.';
+  else if (!online) t = '🟠 SIN SEÑAL · se autoguarda en el equipo (' + q + ' por subir). Sube solo al volver la señal.';
+  else if (LAST_ERR) t = '🟠 ' + LAST_ERR + (q ? ' · ' + q + ' por subir' : '');
+  else if (SYNCING) t = '🔄 Sincronizando con la nube…';
+  else t = (q ? '🟢 En línea · subiendo ' + q + ' registro(s)…' : '🟢 En línea · todo en la nube · ' + hora);
+  st.textContent = t; st.style.background = !online || LAST_ERR ? '#ef6c00' : '#2e7d32';
+}
+
+/* ---------- auditoría de accesos ---------- */
+const ACC = {};
+function registrarAcceso(accion, dni) {
+  if (!ME) return;
+  const key = accion + '|' + (dni || '');
+  if (ACC[key] && Date.now() - ACC[key] < 600000) return;
+  ACC[key] = Date.now();
+  db.accPend.push({ id: uuid4(), tipo: 'acceso', clave: accion + ':' + Date.now(), dni: dni || null, op: 'guardar', datos: { accion: accion, dni: dni || null }, creado_dispositivo: new Date().toISOString(), dispositivo: DEVICE_ID });
+  saveDB(true); enviarAccesos();
+}
+async function enviarAccesos() {
+  if (!db.accPend.length || navigator.onLine === false || !SES || !SES.rt) return;
+  const B = db.accPend.slice(0, 50);
+  try { await nube('/rest/v1/registros?on_conflict=id', { m: 'POST', b: B, h: { Prefer: 'resolution=ignore-duplicates,return=minimal' } }); db.accPend = db.accPend.slice(B.length); saveDB(true); } catch (e) {}
+}
+setInterval(enviarAccesos, 30000);
+
+/* ---------- ingreso sin señal (solo cuentas que ya entraron en este equipo) ---------- */
+async function pbkdf(pw, saltB64) {
+  const salt = Uint8Array.from(atob(saltB64), c => c.charCodeAt(0));
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 150000, hash: 'SHA-256' }, km, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+async function guardarOffline(pw, perfil) {
+  const o = rd(OFF_KEY, {}), em = String(perfil.email || (SES && SES.email) || '').toLowerCase(); if (!em) return;
+  const x = o[em] || {};
+  if (pw && crypto.subtle) { x.salt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))); x.hash = await pbkdf(pw, x.salt); }
+  x.perfil = perfil; o[em] = x;
+  try { lsSet(OFF_KEY, JSON.stringify(o)); } catch (e) {}
+}
+async function verificarOffline(em, pw) {
+  const x = rd(OFF_KEY, {})[em]; if (!x || !x.hash || !crypto.subtle) return null;
+  return (await pbkdf(pw, x.salt)) === x.hash ? x.perfil : null;
+}
+
+/* ---------- login / logout (reemplazan los de la v10) ---------- */
+let FALLOS = 0, BLOQ = 0;
+function entrar(perfil, offline) {
+  ME = perfil; estaLogueado = true;
+  lsSet(LAST_KEY, perfil.email);
+  if (!db.users.some(u => u.id === perfil.id)) db.users.push(perfil);
+  $('loginError').innerText = '';
+  try { $('per_nombre').value = perfil.nombre || ''; $('per_mp').value = perfil.matricula || ''; $('per_esp').value = perfil.profesion || ''; } catch (e) {}
+  registrarAcceso('login');
+  saveDB(true);
+  try { sonido('cierre'); } catch (e) {}
+  alert((offline ? '🟠 Ingreso SIN señal. ' : '✅ ') + 'Bienvenido/a ' + (perfil.nombre || '') + ' · se sincroniza automáticamente.');
+  armarMenu(); mostrarPagina(esDir() ? 1 : 7);
+  if (!offline) cloudSync(false); else netBanner();
+}
+window.entrarLogin = async function () {
+  if (Date.now() < BLOQ) { $('loginError').innerText = '🛡️ Bloqueo temporal. Esperá ' + Math.ceil((BLOQ - Date.now()) / 1000) + ' segundos.'; return; }
+  let em = $('loginUser').value.trim().toLowerCase(); const pw = $('loginPass').value;
+  if (!em || !pw) { $('loginError').innerText = '⛔ Escribí tu email y tu contraseña'; try { sonido('error'); } catch (e) {} return; }
+  if (!em.includes('@')) { const u = db.users.find(x => x.email && x.email.split('@')[0] === em); if (u) em = u.email; else { $('loginError').innerText = '⛔ Escribí tu email completo'; return; } }
+  $('loginError').innerText = '⏳ Verificando…';
+  let perfil = null, offline = false, err = '';
+  try {
+    if (navigator.onLine === false) throw new Error('SIN_RED');
+    const r = await fetch(U + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em, password: pw }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (r.status >= 500) throw new Error('SIN_RED'); err = '⛔ Email o contraseña incorrectos'; }
+    else {
+      setSesFromToken(j);
+      const rows = await nube('/rest/v1/perfiles?id=eq.' + SES.uid + '&select=*'), p = rows && rows[0];
+      if (!p) err = '⛔ Tu usuario existe pero no tiene perfil. Avisale al Director.';
+      else if (p.activo === false) err = '⛔ Tu usuario todavía no fue habilitado o fue dado de baja. Consultá al Director Médico.';
+      else perfil = { id: p.id, email: String(p.email || em).toLowerCase(), nombre: p.nombre || em, profesion: p.profesion || '', matricula: p.matricula || '', telefono: p.telefono || '', rol: p.rol || 'profesional', activo: true };
+      if (!perfil) { SES = null; saveSes(); }
+    }
+  } catch (e) {
+    if (e.message !== 'SIN_RED' && !/fetch|network|Failed/i.test(e.message)) err = '⛔ No se pudo ingresar: ' + e.message;
+    else { offline = true; perfil = await verificarOffline(em, pw); if (perfil) MEM_PW = pw; else err = '⛔ Sin señal: en este equipo todavía no ingresaste con esa cuenta. La primera vez necesitás WiFi o datos.'; }
+  }
+  if (!perfil) {
+    if (/incorrectos/.test(err)) { FALLOS++; if (FALLOS >= 5) { BLOQ = Date.now() + 30000; FALLOS = 0; err = '🛡️ Demasiados intentos. Bloqueado 30 segundos.'; } }
+    $('loginError').innerText = err || '⛔ No se pudo ingresar'; try { sonido('error'); } catch (e) {} return;
+  }
+  FALLOS = 0;
+  if (!offline) await guardarOffline(pw, perfil);
+  $('loginPass').value = '';
+  entrar(perfil, offline);
+};
+window.entrarConHuella = async function () {
+  const em = localStorage.getItem(LAST_KEY) || ''; if (!em) { alert('Ingresá la primera vez con email y contraseña.'); return; }
+  const pw = prompt('👆 Ingreso rápido - Escribí tu contraseña (' + em + '):'); if (!pw) return;
+  $('loginUser').value = em; $('loginPass').value = pw; window.entrarLogin();
+};
+window.salirLogin = function () {
+  try { if (ME && SES && SES.rt && navigator.onLine !== false) { registrarAcceso('logout'); enviarAccesos(); } } catch (e) {}
+  ME = null; estaLogueado = false; SES = null; saveSes();
+  $('loginPass').value = ''; try { sonido('salir'); } catch (e) {}
+  alert('🔒 Sesión cerrada - Todo bloqueado'); netBanner(); mostrarPagina(0);
+};
+
+/* ---------- páginas nuevas y navegación ---------- */
+const PAGS = { 7: 'Fichaje + Agenda mensual', 8: 'Liquidación de horas/visitas', 9: 'Mi cuenta · Equipo', 10: 'En vivo (Director)' };
+Object.keys(PAGS).forEach(n => { titulosPaginas[n] = 'Página ' + n + ' - ' + PAGS[n]; });
+const permitida = n => n !== 10 || esSup();
+window.mostrarPagina = function (n) {
+  if (!estaLogueado && n !== 0) { try { sonido('error'); } catch (e) {} $('avisoBloqueo').style.display = 'block'; alert('⛔ BLOQUEADO - Ingresá con tu usuario y contraseña primero.'); n = 0; }
+  n = Math.max(0, Math.min(10, n)); if (!permitida(n)) n = 9;
+  paginaActual = n;
+  document.querySelectorAll('.pagina').forEach(p => p.classList.remove('activa'));
+  const el = $(n === 0 ? 'pagLogin' : 'pag' + n); if (el) el.classList.add('activa');
+  $('tituloPagina').innerText = titulosPaginas[n];
+  $('candado').innerText = estaLogueado ? '🔓' : '🔒';
+  $('avisoBloqueo').style.display = estaLogueado ? 'none' : 'block';
+  const m = $('v11_menu'); if (m) m.value = String(n);
+  window.scrollTo(0, 0); if (n !== 0) { try { sonido('entrar'); } catch (e) {} }
+  if (n === 4) renderActos(); if (n === 7) { poblarPacs(); renderFichaje(); renderAgenda(); } if (n === 8) renderLiq(); if (n === 9) renderEquipo(); if (n === 10) renderVivo();
+};
+window.cambiarPagina = function (dir) { let n = paginaActual + dir; if (!permitida(n)) n += dir; mostrarPagina(n); };
+function armarMenu() {
+  const m = $('v11_menu'); if (!m) return;
+  const t = { 1: '👨‍⚕️ Mi perfil / Backup', 2: '🪪 Persona', 3: '👥 Pacientes', 4: '❤️ HCUD', 5: '🏥 Ausentismo + Vitales', 6: '📅 Agenda de turnos', 7: '⏱️ Fichaje + Agenda mensual', 8: '💲 Liquidación', 9: '🔑 Mi cuenta / Equipo', 10: '👁️ En vivo (Director)' };
+  m.innerHTML = '<option value="0">🔒 Login</option>' + Object.keys(t).filter(n => permitida(+n)).map(n => '<option value="' + n + '">' + t[n] + '</option>').join('');
+  m.value = String(paginaActual);
+}
+window.v11_menu = function (v) { mostrarPagina(+v); };
+
+/* ---------- actos (evoluciones) con autor, firma y sello del servidor ---------- */
+window.a1_agregarActo = function (dni, tipo, texto) {
+  const P = getP(), i = P.findIndex(p => String(p.dni) === String(dni)); if (i < 0) return;
+  (P[i].actos = P[i].actos || []).push({ id: 'a_' + uuid4(), iso: new Date().toISOString(), fecha: new Date().toLocaleString('es-AR'), tipo: tipo, texto: texto, medico: ME ? (ME.nombre + ' · ' + (ME.matricula || '')) : 'Sin sesión', profesion: ME ? ME.profesion : '', autorId: ME ? ME.id : null, geo: localStorage.getItem('per_geo') || '', dispositivo: DEVICE_ID });
+  localStorage.setItem('pacientesNav', JSON.stringify(P));
+  renderActos(dni);
+};
+function selDni() { const s = $('selHistPaciente'), m = s && s.value.match(/DNI\s*(\d+)/); return m ? m[1] : ($('v6_dni') && $('v6_dni').value.trim()) || ''; }
+function selloAct(a) {
+  const m = db.meta['evolucion:' + a.id], f = a.autorId && db.firmas[a.autorId];
+  let h = m ? '<div style="font-size:11px;color:#166534">☁️ Registrada en servidor ' + esc(fhS(m.creado)) + ' · N° ' + esc(m.seq) + ' · sello ' + esc(String(m.hash || '').slice(0, 24)) + '…</div>' : '<div style="font-size:11px;color:#b45309">⏳ Guardada en este equipo · pendiente de subir</div>';
+  if (f) h += '<img src="' + f + '" style="max-height:36px;max-width:150px;background:#fff">';
+  return h;
+}
+function renderActos(dniArg) {
+  const box = $('v11_actos'); if (!box) return;
+  const dni = dniArg || selDni(); if (!dni) { box.innerHTML = '<p style="font-size:12px">Elegí un paciente para ver su historial sellado.</p>'; return; }
+  const p = getP().find(x => String(x.dni) === String(dni)); const A = ((p && p.actos) || []).slice().reverse().slice(0, 60);
+  box.innerHTML = A.length ? A.map(a => '<div class="paciente"><b>' + esc(a.tipo) + '</b> · ' + esc(a.fecha) + '<br><span style="font-size:12px">' + esc(a.medico || '') + (a.profesion ? ' (' + esc(a.profesion) + ')' : '') + '</span><div style="white-space:pre-wrap;font-size:13px">' + esc(a.texto) + '</div>' + selloAct(a) + '</div>').join('') : '<p style="font-size:12px">Sin actos registrados.</p>';
+}
+const _cargar = window.cargarPacienteHCUD;
+window.cargarPacienteHCUD = function () { _cargar(); const d = selDni(); if (d) registrarAcceso('ver_hc', d); renderActos(d); };
+
+/* ---------- imprimir HCUD ---------- */
+function printDoc(h, title) {
+  if (window.NBPrint && NBPrint.html(h, title)) return;
+  const w = window.open('', '_blank');
+  if (w) { w.document.write(h); w.document.close(); w.focus(); setTimeout(() => w.print(), 400); }
+  else alert('El navegador bloqueó la ventana de impresión. Permití ventanas emergentes.');
+}
+const CSSP = '@page{size:A4;margin:12mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font:11pt/1.4 Georgia,serif;color:#111;margin:0}h1{font:800 16pt Arial,sans-serif;color:#0b2a6b;margin:0}h2{font:800 11pt Arial,sans-serif;background:#eef3f9;border-left:4px solid #0b2a6b;padding:3px 8px;margin:12px 0 6px;text-transform:uppercase}table{border-collapse:collapse;width:100%}td,th{border:1px solid #555;padding:4px 6px;text-align:left;vertical-align:top;font-size:10pt}th{background:#eef3f9}.hd{border-bottom:3px solid #0b2a6b;padding-bottom:6px;margin-bottom:8px}.sm{font:9pt Arial,sans-serif;color:#444}.act{border:1px solid #555;border-left:4px solid #0b2a6b;padding:6px 8px;margin:6px 0;break-inside:auto}.act img{max-height:44px}';
+window.imprimirHCUD = function () {
+  const dni = selDni(); const p = getP().find(x => String(x.dni) === String(dni));
+  if (!p) { msg('Elegí un paciente primero.', true); return; }
+  registrarAcceso('imprimir_hc', dni);
+  const h0 = p.historia || {}, v6 = p.v6 || {}, usados = ['v6_apeNom', 'v6_dni', 'v6_cuil', 'v6_fnac', 'v6_edad', 'v6_sexo', 'v6_dom', 'v6_tel', 'v6_empresa', 'v6_os', 'v6_grupo', 'v6_alergias', 'v6_medic', 'v6_antecPers', 'fecha', 'geo'];
+  const filas = [['Paciente', p.nom], ['DNI', p.dni], ['CUIL', p.cuil], ['Nacimiento', (p.fnac || '') + (p.edad ? ' (' + p.edad + ' años)' : '')], ['Sexo', p.sexo], ['Teléfono', p.tel], ['Domicilio', p.dir], ['Empresa', p.empresa], ['Puesto', p.puesto], ['Obra social', ((p.os || '') + ' ' + (p.nroAfiliado || '')).trim()], ['ART', p.art], ['Grupo sanguíneo', p.grupo], ['Alergias', h0.alergias], ['Medicación', h0.medicacion], ['Antecedentes', h0.antecedentes]].filter(x => x[1]);
+  const extra = Object.keys(v6).filter(k => !usados.includes(k) && v6[k]).map(k => [k.replace(/^v6_/, '').replace(/_/g, ' '), v6[k]]);
+  const acts = (p.actos || []).map(a => { const m = db.meta['evolucion:' + a.id], f = a.autorId && db.firmas[a.autorId]; return '<div class="act"><b>' + esc(a.tipo) + '</b> · ' + esc(a.fecha) + ' · <i>' + esc(a.medico || '') + (a.profesion ? ' (' + esc(a.profesion) + ')' : '') + '</i><div style="white-space:pre-wrap">' + esc(a.texto) + '</div>' + (m ? '<div class="sm">Registrada en servidor el ' + esc(fhS(m.creado)) + ' · Reg. N° ' + esc(m.seq) + ' · Sello nube: ' + esc(String(m.hash || '').slice(0, 32)) + '…</div>' : '<div class="sm">Guardada en el equipo · pendiente de subir a la nube</div>') + (f ? '<img src="' + f + '"><div class="sm">Firma de ' + esc(a.medico || '') + '</div>' : '') + '</div>'; }).join('');
+  const h = '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>HCUD ' + esc(p.nom) + '</title><style>' + CSSP + '</style></head><body><div class="hd"><h1>ÓPTIMA SALUD · Historia Clínica Única Digital</h1><div class="sm">Dirección Médica: Dr. Claudio Marcelo Navarrete (MP 4404 Salta) · Ley 26.529 · Emitido ' + esc(new Date().toLocaleString('es-AR')) + (ME ? ' por ' + esc(ME.nombre) : '') + '</div></div><h2>Identificación</h2><table>' + filas.map(f => '<tr><th style="width:30%">' + esc(f[0]) + '</th><td>' + esc(f[1]) + '</td></tr>').join('') + '</table>' + (extra.length ? '<h2>Última HCUD</h2><table>' + extra.map(f => '<tr><th style="width:30%">' + esc(f[0]) + '</th><td>' + esc(f[1]) + '</td></tr>').join('') + '</table>' : '') + '<h2>Evoluciones y actos (' + (p.actos || []).length + ')</h2>' + (acts || '<p>Sin actos.</p>') + '<p class="sm" style="margin-top:14px">Documento confidencial · Ley 26.529 y 25.326.</p></body></html>';
+  printDoc(h, 'HCUD_' + p.dni);
+};
+
+/* ---------- fichaje + presente automático ---------- */
+function tarifaDe(uid) { return Object.assign({ modo: 'hora', valor: 0 }, (db.tarifas || {})[uid] || {}); }
+function poblarPacs() {
+  const s = $('fi_pac'), s2 = $('am_pac'); const P = getP().filter(p => !p._stub);
+  const opts = '<option value="">-- Elegí paciente --</option>' + P.map(p => '<option value="' + esc(p.dni) + '">' + esc(p.nom) + ' - DNI ' + esc(p.dni) + '</option>').join('');
+  [s, s2].forEach(x => { if (x) { const v = x.value; x.innerHTML = opts; x.value = v; } });
+  const sp = $('am_prof'), sp2 = $('ag_prof'); const us = db.users.filter(u => u.activo);
+  const o2 = us.map(u => '<option value="' + esc(u.id) + '">' + esc(u.nombre) + ' (' + esc(u.profesion || u.rol) + ')</option>').join('');
+  [sp, sp2].forEach(x => { if (x) { const v = x.value; x.innerHTML = (x === sp2 ? '<option value="">(yo)</option>' : '') + o2; x.value = v; } });
+}
+function abierto() { return ME ? getF().find(f => f.user_id === ME.id && !f.salida) : null; }
+function gps() { return new Promise(res => { try { if (!navigator.geolocation) return res(''); navigator.geolocation.getCurrentPosition(p => res(p.coords.latitude.toFixed(5) + ',' + p.coords.longitude.toFixed(5)), () => res(''), { enableHighAccuracy: true, timeout: 9000, maximumAge: 30000 }); } catch (e) { res(''); } }); }
+window.v11entrada = async function () {
+  if (!ME) return;
+  if (abierto()) { msg('Ya tenés una visita abierta. Marcá primero la SALIDA.', true); return; }
+  const dni = $('fi_pac').value; if (!dni) { msg('Elegí el paciente.', true); return; }
+  const p = getP().find(x => String(x.dni) === String(dni)) || {};
+  $('fi_estado').innerText = '📍 Buscando ubicación…'; const geo = await gps();
+  const now = new Date(), T = getT(); let turnoId = null;
+  const t = T.find(x => String(x.dni) === String(dni) && x.fecha === hoyL() && (!x.user_id || x.user_id === ME.id) && (x.estado === 'PENDIENTE' || x.estado === 'PRESENTE'));
+  if (t) { t.estado = 'PRESENTE'; t.presenteEntrada = now.toISOString(); t.presenteAuto = true; if (!t.user_id) t.user_id = ME.id; turnoId = t.id; putT(T); }
+  const F = getF(); F.push({ id: 'f_' + Date.now() + '_' + ME.id.slice(0, 6), user_id: ME.id, prof: ME.nombre, dni: String(dni), paciente: p.nom || '', entrada: now.toISOString(), geoE: geo, salida: null, horas: 0, turnoId: turnoId }); putF(F);
+  a1_agregarActo(dni, 'FICHAJE ENTRADA', 'Entrada ' + now.toLocaleString('es-AR') + (geo ? ' · GPS ' + geo : '') + (t ? ' · presente marcado en turno' : ''));
+  renderFichaje(); renderAgenda(); ag_listarTurnos();
+  msg('✅ ENTRADA registrada' + (t ? ' · PRESENTE marcado en el turno de hoy' : ' (no había turno programado hoy)'));
+};
+window.v11salida = async function () {
+  const f0 = abierto(); if (!f0) { msg('No tenés una visita abierta.', true); return; }
+  const geo = await gps(), now = new Date(), F = getF(), f = F.find(x => x.id === f0.id), tf = tarifaDe(ME.id);
+  f.salida = now.toISOString(); f.geoS = geo; f.horas = Math.round((now - new Date(f.entrada)) / 36000) / 100;
+  f.modo = tf.modo; f.valor = tf.valor; f.importe = Math.round(tf.modo === 'hora' ? f.horas * tf.valor : tf.valor); putF(F);
+  const T = getT(), t = T.find(x => String(x.id) === String(f.turnoId));
+  if (t) { t.estado = 'REALIZADO'; t.presenteSalida = now.toISOString(); t.horas = f.horas; putT(T); }
+  a1_agregarActo(f.dni, 'FICHAJE SALIDA', 'Salida ' + now.toLocaleString('es-AR') + ' · ' + f.horas.toFixed(2) + ' h' + (geo ? ' · GPS ' + geo : ''));
+  renderFichaje(); renderAgenda(); renderLiq(); ag_listarTurnos();
+  msg('✅ SALIDA registrada · ' + f.horas.toFixed(2) + ' h' + (f.importe ? ' · $' + f.importe.toLocaleString('es-AR') : ''));
+};
+function renderFichaje() {
+  const e = $('fi_estado'); if (!e || !ME) return;
+  const a = abierto();
+  e.innerHTML = a ? '🟢 <b>Visita abierta</b>: ' + esc(a.paciente) + ' desde ' + esc(new Date(a.entrada).toLocaleTimeString('es-AR')) : '⚪ Sin visita abierta.';
+  const mes = hoyL().slice(0, 7), L = getF().filter(f => (esDir() || f.user_id === ME.id) && String(f.entrada).slice(0, 7) === mes).sort((x, y) => String(y.entrada).localeCompare(String(x.entrada))).slice(0, 25);
+  $('fi_lista').innerHTML = L.length ? '<table style="width:100%;font-size:12px;border-collapse:collapse">' + L.map(f => '<tr><td style="border-bottom:1px solid #ddd;padding:3px">' + esc(new Date(f.entrada).toLocaleString('es-AR')) + '</td><td style="border-bottom:1px solid #ddd">' + (esDir() ? esc(f.prof || '') + ' · ' : '') + esc(f.paciente) + '</td><td style="border-bottom:1px solid #ddd">' + (f.salida ? f.horas.toFixed(2) + ' h' : '<b>abierta</b>') + '</td></tr>').join('') + '</table>' : '<p style="font-size:12px">Sin fichajes este mes.</p>';
+}
+
+/* ---------- agenda mensual programable ---------- */
+window.v11generar = function () {
+  if (!esSup()) { msg('Solo el director o supervisor programa agendas.', true); return; }
+  const uid = $('am_prof').value, dni = $('am_pac').value, mes = $('am_mes').value, hora = $('am_hora').value || '09:00', min = +($('am_min').value || 60);
+  const dias = [...document.querySelectorAll('.am_d:checked')].map(x => +x.value);
+  if (!uid || !dni || !mes || !dias.length) { msg('Elegí profesional, paciente, mes y al menos un día de la semana.', true); return; }
+  const u = db.users.find(x => x.id === uid) || { nombre: '' }, p = getP().find(x => String(x.dni) === String(dni)) || {}, tf = tarifaDe(uid);
+  const [Y, M] = mes.split('-').map(Number), T = getT(); let n = 0;
+  for (let d = 1; d <= new Date(Y, M, 0).getDate(); d++) {
+    const dt = new Date(Y, M - 1, d); if (!dias.includes(dt.getDay())) continue;
+    const f = Y + '-' + p2(M) + '-' + p2(d);
+    if (T.some(t => String(t.dni) === String(dni) && t.fecha === f && t.hora === hora && t.user_id === uid && t.estado !== 'CANCELADO')) continue;
+    T.push({ id: idNum(), empresa: 'Internación domiciliaria', quienPid: 'Agenda mensual', paciente: p.nom || '', dni: String(dni), fecha: f, hora: hora, tipo: 'VISITA PROGRAMADA', donde: p.dir || '', motivo: '', valor: tf.modo === 'visita' ? tf.valor : 0, estado: 'PENDIENTE', creado: new Date().toLocaleString('es-AR'), geo: '', user_id: uid, prof: u.nombre, minutos: min }); n++;
+  }
+  putT(T); renderAgenda(); ag_listarTurnos();
+  msg('✅ Agenda programada: ' + n + ' turnos creados para ' + u.nombre + ' (' + mes + ').');
+};
+function renderAgenda() {
+  const b = $('am_lista'); if (!b || !ME) return;
+  const mes = ($('am_mes') && $('am_mes').value) || hoyL().slice(0, 7);
+  const L = getT().filter(t => t.tipo === 'VISITA PROGRAMADA' && String(t.fecha).slice(0, 7) === mes && (esSup() || t.user_id === ME.id)).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  const pres = L.filter(t => t.estado === 'PRESENTE' || t.estado === 'REALIZADO').length;
+  b.innerHTML = '<p style="font-size:12px"><b>' + L.length + '</b> turnos · <b>' + pres + '</b> presentes (' + (L.length ? Math.round(pres * 100 / L.length) : 0) + '%)</p>' + (L.length ? '<table style="width:100%;font-size:12px;border-collapse:collapse">' + L.slice(0, 80).map(t => '<tr style="background:' + (t.estado === 'REALIZADO' ? '#e8f5e9' : t.estado === 'PRESENTE' ? '#fffde7' : t.estado === 'CANCELADO' ? '#ffebee' : '#fff') + '"><td style="border-bottom:1px solid #ddd;padding:3px">' + esc(t.fecha) + ' ' + esc(t.hora) + '</td><td style="border-bottom:1px solid #ddd">' + esc(t.prof || '') + '</td><td style="border-bottom:1px solid #ddd">' + esc(t.paciente) + '</td><td style="border-bottom:1px solid #ddd"><b>' + esc(t.estado) + '</b></td></tr>').join('') + '</table>' : '');
+}
+/* lista de turnos de la v10, ahora con profesional y filtro por usuario */
+window.ag_listarTurnos = function () {
+  const box = $('ag_listaTurnos'); if (!box) return;
+  let T = getT().filter(t => t && t.paciente && t.dni); if (ME && !esSup()) T = T.filter(t => !t.user_id || t.user_id === ME.id);
+  const filtro = $('ag_filtroFecha') && $('ag_filtroFecha').value; if (filtro) T = T.filter(t => t.fecha === filtro);
+  T = T.slice().sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  box.innerHTML = T.map(t => { const c = t.estado === 'REALIZADO' ? '#e8f5e9' : t.estado === 'CANCELADO' ? '#ffebee' : t.estado === 'PRESENTE' ? '#fffde7' : '#fff3e0'; return '<div class="paciente" style="background:' + c + '"><b>' + esc(t.fecha) + ' ' + esc(t.hora) + ' - ' + esc(t.paciente) + '</b> - DNI ' + esc(t.dni) + '<br>Empresa: ' + esc(t.empresa) + (t.prof ? '<br>Profesional: <b>' + esc(t.prof) + '</b>' : '') + '<br>Pidió: ' + esc(t.quienPid) + '<br>Tipo: ' + esc(t.tipo) + '<br>Donde: ' + esc(t.donde) + '<br>Estado: <b>' + esc(t.estado) + '</b> - $ ' + esc(t.valor) + '<br><button onclick="ag_avisoPaciente(' + t.id + ')">📤 AVISO PACIENTE</button><button onclick="ag_avisoEmpresa(' + t.id + ')">📤 AVISO EMPRESA</button><button onclick="ag_marcarRealizado(' + t.id + ')">✅ REALIZADO - VA A HCUD</button><button onclick="ag_cancelar(' + t.id + ')">❌ CANCELAR</button></div>'; }).join('') || 'Sin turnos';
+};
+const _agG = window.ag_guardarTurno;
+window.ag_guardarTurno = function () {
+  const n0 = getT().length; _agG();
+  const T = getT(); if (T.length > n0) { const t = T[T.length - 1], uid = ($('ag_prof') && $('ag_prof').value) || (ME && ME.id), u = db.users.find(x => x.id === uid); t.user_id = uid; t.prof = u ? u.nombre : (ME && ME.nombre); t.id = idNum(); putT(T); ag_listarTurnos(); }
+};
+const _agE = window.ag_crearEmpresa;
+window.ag_crearEmpresa = function () { if (!esDir()) { msg('Solo el director crea empresas (se comparten con todo el equipo).', true); return; } _agE(); };
+
+/* ---------- liquidación de horas y visitas ---------- */
+function calcLiq(mes) {
+  const us = esSup() ? db.users.filter(u => u.activo) : [ME];
+  return us.map(u => {
+    const F = getF().filter(f => f.user_id === u.id && f.salida && String(f.entrada).slice(0, 7) === mes), tf = tarifaDe(u.id);
+    const horas = F.reduce((s, f) => s + (+f.horas || 0), 0), vis = F.length, imp = Math.round(tf.modo === 'hora' ? horas * tf.valor : vis * tf.valor);
+    const T = getT().filter(t => t.user_id === u.id && String(t.fecha).slice(0, 7) === mes && t.tipo === 'VISITA PROGRAMADA');
+    const pr = T.filter(t => t.estado === 'PRESENTE' || t.estado === 'REALIZADO').length;
+    return { u: u, F: F, horas: horas, vis: vis, tf: tf, imp: imp, prog: T.length, pres: pr };
+  });
+}
+function renderLiq() {
+  const b = $('li_box'); if (!b || !ME) return;
+  const mes = ($('li_mes') && $('li_mes').value) || hoyL().slice(0, 7), L = calcLiq(mes);
+  let tot = 0;
+  b.innerHTML = '<table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="background:#eef3f9"><th>Profesional</th><th>Horas</th><th>Visitas</th><th>Tarifa</th><th>Turnos / presentes</th><th>Total $</th></tr>' + L.map(r => { tot += r.imp; return '<tr><td style="border-bottom:1px solid #ddd;padding:3px"><b>' + esc(r.u.nombre) + '</b><br><small>' + esc(r.u.profesion) + '</small></td><td style="border-bottom:1px solid #ddd">' + r.horas.toFixed(2) + '</td><td style="border-bottom:1px solid #ddd">' + r.vis + '</td><td style="border-bottom:1px solid #ddd">' + (esDir() ? '<select onchange="v11tarifa(\'' + esc(r.u.id) + '\',\'modo\',this.value)"><option value="hora"' + (r.tf.modo === 'hora' ? ' selected' : '') + '>Por hora</option><option value="visita"' + (r.tf.modo === 'visita' ? ' selected' : '') + '>Por visita</option></select><input type="number" style="width:90px" value="' + r.tf.valor + '" onchange="v11tarifa(\'' + esc(r.u.id) + '\',\'valor\',this.value)">' : (r.tf.modo === 'hora' ? 'Por hora' : 'Por visita') + ' $' + r.tf.valor) + '</td><td style="border-bottom:1px solid #ddd">' + r.prog + ' / ' + r.pres + '</td><td style="border-bottom:1px solid #ddd"><b>$' + r.imp.toLocaleString('es-AR') + '</b></td></tr>'; }).join('') + '<tr style="background:#e8f5e9"><td colspan="5"><b>TOTAL HONORARIOS</b></td><td><b>$' + tot.toLocaleString('es-AR') + '</b></td></tr></table>';
+}
+window.v11tarifa = function (uid, campo, val) { const t = tarifaDe(uid); t[campo] = campo === 'valor' ? (+val || 0) : val; db.tarifas[uid] = t; saveDB(); renderLiq(); };
+window.v11liqPrint = function () {
+  const mes = $('li_mes').value || hoyL().slice(0, 7), L = calcLiq(mes); let tot = 0;
+  const det = L.map(r => { tot += r.imp; return '<h2>' + esc(r.u.nombre) + ' · ' + esc(r.u.profesion) + '</h2><div class="sm">Tarifa: ' + (r.tf.modo === 'hora' ? 'por hora' : 'por visita') + ' $' + r.tf.valor + ' · ' + r.horas.toFixed(2) + ' h · ' + r.vis + ' visitas · Turnos programados ' + r.prog + ', presentes ' + r.pres + ' · <b>Total $' + r.imp.toLocaleString('es-AR') + '</b></div>' + (r.F.length ? '<table><tr><th>Entrada</th><th>Salida</th><th>Paciente</th><th>Horas</th><th>GPS entrada</th></tr>' + r.F.map(f => '<tr><td>' + esc(new Date(f.entrada).toLocaleString('es-AR')) + '</td><td>' + esc(new Date(f.salida).toLocaleString('es-AR')) + '</td><td>' + esc(f.paciente) + '</td><td>' + (+f.horas).toFixed(2) + '</td><td>' + esc(f.geoE || '') + '</td></tr>').join('') + '</table>' : '<p class="sm">Sin fichajes cerrados.</p>'); }).join('');
+  printDoc('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Liquidación ' + esc(mes) + '</title><style>' + CSSP + '</style></head><body><div class="hd"><h1>ÓPTIMA SALUD · Liquidación de horas y visitas · ' + esc(mes) + '</h1><div class="sm">Emitido ' + esc(new Date().toLocaleString('es-AR')) + (ME ? ' · ' + esc(ME.nombre) : '') + '</div></div>' + det + '<h2>Total honorarios del período: $' + tot.toLocaleString('es-AR') + '</h2></body></html>', 'Liquidacion_' + mes);
+};
+window.v11liqCsv = function () {
+  const mes = $('li_mes').value || hoyL().slice(0, 7); const rows = [['Profesional', 'Entrada', 'Salida', 'Paciente', 'Horas', 'Modo', 'Valor', 'Importe']];
+  calcLiq(mes).forEach(r => r.F.forEach(f => rows.push([r.u.nombre, f.entrada, f.salida, f.paciente, f.horas, f.modo, f.valor, f.importe])));
+  const b = new Blob(['﻿' + rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(';')).join('\n')], { type: 'text/csv' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = 'liquidacion-' + mes + '.csv'; a.click();
+};
+
+/* ---------- equipo, mi cuenta y firma ---------- */
+function renderEquipo() {
+  const b = $('eq_lista'); if (!b || !ME) return;
+  $('eq_dir').style.display = esDir() ? 'block' : 'none';
+  $('eq_firma_estado').innerHTML = db.firmas[ME.id] ? '<img src="' + db.firmas[ME.id] + '" style="max-height:60px;background:#fff;border:1px solid #ccc"> firma cargada' : '⚠️ Todavía no cargaste tu firma.';
+  if (!esDir()) { b.innerHTML = ''; return; }
+  b.innerHTML = db.users.map(u => '<div class="paciente"><b>' + esc(u.nombre) + '</b> · ' + esc(u.profesion) + (u.matricula ? ' · ' + esc(u.matricula) : '') + '<br><small>' + esc(u.email) + ' · ' + esc(u.rol) + ' · ' + (u.activo ? '<b style="color:#166534">ACTIVO</b>' : '<b style="color:#b71c1c">DE BAJA / SIN HABILITAR</b>') + ' · ' + (db.firmas[u.id] ? '✍️ firma' : '⚠️ sin firma') + '</small><br>' + (u.id !== ME.id ? '<button onclick="v11baja(\'' + esc(u.id) + '\')">' + (u.activo ? '🚫 Dar de baja' : '✅ Habilitar') + '</button><button onclick="v11clave(\'' + esc(u.id) + '\')">🔑 Nueva clave</button>' : '(vos)') + '</div>').join('') || 'Sin usuarios';
+}
+window.v11alta = async function () {
+  if (!esDir()) return;
+  const em = $('eq_em').value.trim().toLowerCase(), pw = $('eq_pw').value, nm = $('eq_nm').value.trim(), pr = $('eq_pr').value.trim(), mat = $('eq_mat').value.trim(), rol = $('eq_rol').value;
+  if (!em.includes('@') || !nm || !pr) { msg('Completá email (es su usuario), nombre y profesión.', true); return; }
+  if (pw.length < 8) { msg('La contraseña inicial debe tener al menos 8 caracteres.', true); return; }
+  if (navigator.onLine === false) { msg('Para crear un usuario hace falta señal.', true); return; }
+  try {
+    const r = await fetch(U + '/auth/v1/signup', { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em, password: pw, data: { nombre: nm, profesion: pr, matricula: mat } }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.msg || j.message || j.error_description || ('HTTP ' + r.status));
+    const uid = (j.user && j.user.id) || j.id; if (!uid) throw new Error('No se pudo obtener el usuario (¿ya existe ese email?)');
+    await nube('/rest/v1/rpc/gestionar_perfil', { m: 'POST', b: { p_id: uid, p_nombre: nm, p_profesion: pr, p_matricula: mat, p_telefono: '', p_rol: rol, p_activo: true } });
+    await bajarPerfiles(true);
+    ['eq_em', 'eq_pw', 'eq_nm', 'eq_pr', 'eq_mat'].forEach(i => $(i).value = '');
+    renderEquipo(); poblarPacs();
+    msg('✅ Usuario creado: ' + nm + '\nEmail: ' + em + '\nClave inicial: ' + pw + '\nPasale estos datos por WhatsApp. Puede cambiar su clave en "Mi cuenta".');
+  } catch (e) { msg('No se pudo crear: ' + e.message, true); }
+};
+window.v11baja = async function (uid) {
+  const u = db.users.find(x => x.id === uid); if (!u) return;
+  try { await nube('/rest/v1/rpc/gestionar_perfil', { m: 'POST', b: { p_id: uid, p_nombre: u.nombre, p_profesion: u.profesion, p_matricula: u.matricula, p_telefono: u.telefono, p_rol: u.rol, p_activo: !u.activo } }); await bajarPerfiles(true); renderEquipo(); poblarPacs(); msg(u.activo ? '✅ Usuario habilitado.' : '🚫 Usuario dado de baja. Su historial queda intacto.'); }
+  catch (e) { msg('No se pudo cambiar: ' + e.message, true); }
+};
+window.v11clave = async function (uid) {
+  const pw = prompt('Nueva contraseña para ese usuario (mínimo 8 caracteres):'); if (!pw) return;
+  try { await nube('/rest/v1/rpc/cambiar_clave_usuario', { m: 'POST', b: { p_id: uid, p_clave: pw } }); msg('✅ Clave actualizada. Pasásela al profesional.'); }
+  catch (e) { msg('No se pudo cambiar: ' + e.message + (/function/i.test(e.message) ? ' (falta ejecutar el SQL de Supabase)' : ''), true); }
+};
+window.v11miClave = async function () {
+  const pw = $('mc_pw').value; if (pw.length < 8) { msg('Mínimo 8 caracteres.', true); return; }
+  try { await nube('/auth/v1/user', { m: 'PUT', b: { password: pw } }); await guardarOffline(pw, ME); $('mc_pw').value = ''; msg('✅ Contraseña cambiada.'); }
+  catch (e) { msg('No se pudo cambiar (' + e.message + '). Hace falta señal.', true); }
+};
+let FIRMA_USADA = false;
+function padFirma() {
+  const c = $('fm_c'); if (!c || c._ok) return; c._ok = true; const x = c.getContext('2d'); let on = false;
+  x.lineWidth = 3; x.lineCap = 'round'; x.strokeStyle = '#0a1f44';
+  const pt = e => { const r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return [(t.clientX - r.left) * c.width / r.width, (t.clientY - r.top) * c.height / r.height]; };
+  c.addEventListener('pointerdown', e => { on = true; FIRMA_USADA = true; const p = pt(e); x.beginPath(); x.moveTo(p[0], p[1]); e.preventDefault(); });
+  c.addEventListener('pointermove', e => { if (!on) return; const p = pt(e); x.lineTo(p[0], p[1]); x.stroke(); e.preventDefault(); });
+  const off = () => { on = false; }; c.addEventListener('pointerup', off); c.addEventListener('pointerleave', off);
+}
+window.v11firmaLimpiar = function () { const c = $('fm_c'); c.getContext('2d').clearRect(0, 0, c.width, c.height); FIRMA_USADA = false; };
+window.v11firmaImg = function (inp) { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const c = $('fm_c'), x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); const k = Math.min(c.width / im.width, c.height / im.height); x.drawImage(im, (c.width - im.width * k) / 2, (c.height - im.height * k) / 2, im.width * k, im.height * k); FIRMA_USADA = true; }; im.src = r.result; }; r.readAsDataURL(f); };
+window.v11firmaGuardar = function () {
+  if (!FIRMA_USADA) { msg('Dibujá o subí tu firma primero.', true); return; }
+  db.firmas[ME.id] = $('fm_c').toDataURL('image/png'); saveDB(); programarSync(300); renderEquipo(); msg('✅ Firma guardada y subiendo a la nube. Se imprime en tus actos.');
+};
+
+/* ---------- panel en vivo del director ---------- */
+const TXT = { paciente: '🧑 Paciente', evolucion: '📝 Acto / evolución', turno: '📅 Turno', fichaje: '⏱️ Fichaje', protocolo: '🏢 Empresa', config: '⚙️ Tarifas', firma: '✍️ Firma', acceso: '👁️ Acceso' };
+function renderVivo() {
+  const box = $('vivo_box'); if (!box || !ME) return;
+  const fil = ($('vivo_f') && $('vivo_f').value) || '', L = db.feed.filter(x => !fil || x.tipo === fil).slice(0, 80);
+  box.innerHTML = L.length ? '<table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="background:#eef3f9"><th>Hora servidor</th><th>Profesional</th><th>Registro</th><th>Paciente</th><th>N°</th></tr>' + L.map(x => { const P = x.dni ? getP().find(p => String(p.dni) === String(x.dni)) : null; return '<tr><td style="border-bottom:1px solid #ddd;padding:3px">' + esc(x.creado ? new Date(x.creado).toLocaleString('es-AR') : '') + '</td><td style="border-bottom:1px solid #ddd">' + esc(x.autor || '') + '</td><td style="border-bottom:1px solid #ddd">' + (TXT[x.tipo] || esc(x.tipo)) + (x.acc ? ' · ' + esc(x.acc) : '') + '</td><td style="border-bottom:1px solid #ddd">' + esc(P ? P.nom : (x.dni || '')) + '</td><td style="border-bottom:1px solid #ddd">' + esc(x.seq) + '</td></tr>'; }).join('') + '</table>' : '<p style="font-size:12px">Todavía no hay actividad recibida de la nube.</p>';
+}
+window.v11vivo = renderVivo; window.v11liq = renderLiq; window.renderAgenda = renderAgenda;
+window.v11verificar = async function () {
+  const b = $('audit_box'); b.textContent = '⏳ Recalculando toda la cadena en el servidor…';
+  try { const R = await nube('/rest/v1/rpc/verificar_cadena', { m: 'POST', b: {} }), r = R && R[0]; b.innerHTML = r && r.integra ? '<b style="color:#166534">✅ ' + esc(r.detalle) + '</b> · ' + new Date().toLocaleString('es-AR') : '<b style="color:#b71c1c">⛔ ' + esc(r ? r.detalle : 'Sin respuesta') + '</b>'; }
+  catch (e) { b.innerHTML = '<b style="color:#b71c1c">No se pudo verificar: ' + esc(e.message) + '</b>' + (/verificar_cadena|function/i.test(e.message) ? '<br>Falta ejecutar supabase-optima-registros.sql en Supabase.' : ''); }
+};
+window.v11sync = () => cloudSync(true);
+
+/* ---------- backup: sin llaves de sesión ni verificadores de clave ---------- */
+const SECRETOS = [SES_KEY, OFF_KEY, DEV_KEY, CS_KEY];
+window.bk_getAll = function () { const d = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!SECRETOS.includes(k)) d[k] = localStorage.getItem(k); } d._fecha = new Date().toLocaleString(); return d; };
+function restaurar(d) { Object.keys(d).forEach(k => { if (!k.startsWith('_') && !SECRETOS.includes(k)) localStorage.setItem(k, d[k]); }); alert('✅ Restaurado'); location.reload(); }
+window.bk_importar = function (input) { const f = input.files[0]; if (!f) return; const r = new FileReader(); r.onload = e => { try { restaurar(JSON.parse(e.target.result)); } catch (err) { alert('No es backup'); } }; r.readAsText(f); };
+window.bk_restaurarPegado = function () { const t = $('bk_paste').value.trim(); if (!t) return; try { restaurar(JSON.parse(t)); } catch (e) { alert('No es backup'); } };
+
+/* ---------- arranque ---------- */
+window.addEventListener('load', () => {
+  try { $('loginUser').value = localStorage.getItem(LAST_KEY) || ''; $('loginUser').placeholder = 'tu email'; $('loginPass').placeholder = 'Tu contraseña personal'; } catch (e) {}
+  padFirma(); armarMenu(); netBanner();
+  const hoyM = hoyL().slice(0, 7); ['am_mes', 'li_mes'].forEach(i => { if ($(i)) $(i).value = hoyM; });
+  const ro = new MutationObserver(() => {}); void ro;
+});
+
+/* ---- v11: ausencia laboral con paciente propio en pantalla + selección que no se pierde al sincronizar ---- */
+(function(){
+  const $=id=>document.getElementById(id);
+  const card=document.querySelector('#pag5 .card');
+  if(card&&!$('v11_pac5')){const d=document.createElement('div');d.innerHTML='<label><b>👤 Paciente del cierre / vitales:</b></label><select id="v11_pac5" style="width:100%;font-weight:700"></select>';card.insertBefore(d,card.children[1]);
+    $('v11_pac5').addEventListener('change',function(){const s=$('selHistPaciente');s.value=this.value;try{cargarPacienteHCUD()}catch(e){}});}
+  function sync5(){const s=$('selHistPaciente'),t=$('v11_pac5');if(!s||!t)return;t.innerHTML=s.innerHTML;t.value=s.value;}
+  const _lp=window.listarPacientes;
+  window.listarPacientes=function(){const s=$('selHistPaciente'),v=s?s.value:'';_lp();if(s&&v){s.value=v;if(s.value!==v){/* paciente ya no existe */}}sync5();};
+  const _el=window.elegirPaciente;
+  window.elegirPaciente=function(d){_el(d);sync5();};
+  const _cp=window.cargarPacienteHCUD;
+  window.cargarPacienteHCUD=function(){_cp();sync5();};
+  /* si no hay paciente elegido, avisar claro y llevar a elegirlo */
+  function pedir(){const s=$('v11_pac5');if(s)s.focus();alert('Elegí primero el paciente (lista de arriba).');}
+  ['v61_generar','vf_guardar'].forEach(n=>{const o=window[n];if(!o)return;window[n]=function(){const s=$('selHistPaciente');if(!s||!/DNI\s*\d+/.test(s.value)){const d=$('v6_dni')&&$('v6_dni').value.trim();const p=d&&getPacs().find(x=>String(x.dni)===d);if(p){s.value=p.nom+' - DNI '+p.dni;}else{pedir();return}}return o.apply(this,arguments)}});
+  sync5();
+})();
+window.v11 = { sync: cloudSync, db: () => db, me: () => ME };
+})();
+
+</script>
+<a id="__inicio" href="index.html" style="position:fixed;left:8px;bottom:12px;z-index:99998;background:#0b2a6b;color:#FFE600;border:2px solid #FFE600;border-radius:26px;padding:10px 14px;font:800 14px Arial,sans-serif;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.4)">🏠 Inicio</a>
+<style>@media print{#__inicio{display:none!important}}</style>
+</body>
+</html>

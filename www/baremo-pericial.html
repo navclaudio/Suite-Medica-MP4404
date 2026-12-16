@@ -1,0 +1,3341 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<script>
+/* PUENTE APK v2 · impresión/PDF, descargas, GPS, giroscopio y permisos (solo actúa dentro del APK) */
+(function(){
+var NB=window.AndroidPrintBridge;
+window.NBPrint={app:!!NB,html:function(h,t){return false}};
+if(!NB)return;
+/* ---- PDF propio (no depende del diálogo de impresión de Android): HTML -> páginas A4 -> PDF -> Descargas/SaludOcupacional ---- */
+function nbMsg(t,err){var d=document.getElementById('__nbmsg');if(!t){if(d)d.remove();return}
+ if(!d){d=document.createElement('div');d.id='__nbmsg';d.style.cssText='position:fixed;left:12px;right:12px;bottom:70px;z-index:2147483647;padding:12px 14px;border-radius:10px;font:600 14px system-ui,sans-serif;color:#fff;text-align:center;box-shadow:0 4px 18px #0006';document.body.appendChild(d)}
+ d.style.background=err?'#991b1b':'#12304f';d.textContent=t;if(err)setTimeout(function(){nbMsg('')},6000)}
+function cssDe(doc){var out=[];
+ function sel(s){s=String(s).replace(/:root/g,'.__nb').replace(/(^|[\s,>+~(])(html|body)(?![\w-])/g,'$1.__nb');for(var i=0;i<4;i++)s=s.replace(/\.__nb\s*[>+~]?\s*\.__nb/g,'.__nb');return s}
+ function rules(rs,pr){for(var i=0;i<rs.length;i++){var r=rs[i];
+  try{
+   if(r.type===1)out.push(sel(r.selectorText)+'{'+r.style.cssText+'}');
+   else if(r.type===4){var mt=r.media.mediaText;if(/print/.test(mt)&&!/not/.test(mt))rules(r.cssRules);else if(/^\s*screen\s*$/.test(mt))continue;else{out.push('@media '+mt+'{');rules(r.cssRules);out.push('}')}}
+   else if(r.type===5||r.type===6)continue;
+   else out.push(r.cssText)}catch(e){}}}
+ for(var k=0;k<doc.styleSheets.length;k++){try{rules(doc.styleSheets[k].cssRules,0)}catch(e){}}
+ return out.join('\n')}
+function imgsADatos(doc){var L=doc.images,p=[];for(var i=0;i<L.length;i++)(function(im){
+ if(/^data:/.test(im.src))return;
+ p.push(new Promise(function(ok){function go(){try{var c=doc.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);im.setAttribute('src',c.toDataURL('image/png'))}catch(e){im.removeAttribute('src')}ok()}
+  if(im.complete)go();else{im.onload=go;im.onerror=function(){im.removeAttribute('src');ok()};setTimeout(ok,4000)}}))})(L[i]);return Promise.all(p)}
+function b64a(u8){var s='',n=0x8000;for(var i=0;i<u8.length;i+=n)s+=String.fromCharCode.apply(null,u8.subarray(i,i+n));return btoa(s)}
+function armarPdf(pags,W,M){ // pags: [{jpg:Uint8Array,w,h}] en px CSS
+ var k=595.28/794,PW=595.28,PH=841.89,enc=new TextEncoder(),parts=[],len=0,offs=[];
+ function put(x){var u=typeof x==='string'?enc.encode(x):x;parts.push(u);len+=u.length}
+ function obj(n,body){offs[n]=len;put(n+' 0 obj\n');put(body);put('\nendobj\n')}
+ put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+ var kids=[];for(var i=0;i<pags.length;i++)kids.push((3+i*3)+' 0 R');
+ obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Count '+pags.length+'/Kids['+kids.join(' ')+']>>');
+ for(var j=0;j<pags.length;j++){var p=pags[j],n=3+j*3,w=p.w*k,h=p.h*k,x=M*k,y=PH-M*k-h;
+  obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+PW+' '+PH+']/Resources<</XObject<</Im0 '+(n+2)+' 0 R>>>>/Contents '+(n+1)+' 0 R>>');
+  var cs='q '+w.toFixed(2)+' 0 0 '+h.toFixed(2)+' '+x.toFixed(2)+' '+y.toFixed(2)+' cm /Im0 Do Q';
+  obj(n+1,'<</Length '+cs.length+'>>\nstream\n'+cs+'\nendstream');
+  offs[n+2]=len;put((n+2)+' 0 obj\n<</Type/XObject/Subtype/Image/Width '+p.pw+'/Height '+p.ph+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+p.jpg.length+'>>\nstream\n');put(p.jpg);put('\nendstream\nendobj\n')}
+ var total=2+pags.length*3,xr=len;put('xref\n0 '+(total+1)+'\n0000000000 65535 f \n');
+ for(var q=1;q<=total;q++)put(('0000000000'+offs[q]).slice(-10)+' 00000 n \n');
+ put('trailer\n<</Size '+(total+1)+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+ var out=new Uint8Array(len),o=0;parts.forEach(function(u){out.set(u,o);o+=u.length});return out}
+
+/* ---- plan B anti-blanco: PDF de TEXTO (Helvetica, WinAnsi) cuando el dibujo sale vacío ---- */
+function extractText(root){var out=[],B=/^(P|DIV|H[1-6]|TR|LI|UL|OL|TABLE|SECTION|ARTICLE|HEADER|FOOTER|BLOCKQUOTE|PRE|FIELDSET)$/;
+ (function w(n){if(n.nodeType===3){var t=n.nodeValue.replace(/\s+/g,' ');if(t.trim())out.push(t)}else if(n.nodeType===1){var tg=n.tagName;if(/^(SCRIPT|STYLE|NOSCRIPT|BUTTON|SVG|CANVAS)$/i.test(tg))return;try{if(n.hidden||n.ownerDocument.defaultView.getComputedStyle(n).display==='none')return}catch(e){}
+  if(tg==='BR'){out.push('\n');return}var b=B.test(tg);if(b)out.push('\n');
+  if(tg==='IMG'){return}
+  for(var c=n.firstChild;c;c=c.nextSibling){w(c);if(c.nodeType===1&&/^(TD|TH)$/.test(c.tagName))out.push('  |  ')}
+  if(b)out.push('\n')}})(root);
+ return out.join('').replace(/[ \t]+\n/g,'\n').replace(/\n[ \t]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+function armarPdfTexto(txt){
+ var FS=10,LH=13.5,PW=595.28,PH=841.89,MX=48,MY=52,maxW=PW-2*MX,cw=FS*0.54,per=Math.floor(maxW/cw),lines=[];
+ var map={'‘':"'",'’':"'",'“':'"','”':'"','–':'-','—':'-','•':'-','…':'...',' ':' ','→':'->','✓':'v','✔':'v'};
+ String(txt).split('\n').forEach(function(l){l=l.replace(/./g,function(c){return map[c]||c});if(!l.trim()){lines.push('');return}
+  var cur='';l.split(' ').forEach(function(wd){while(wd.length>per){if(cur){lines.push(cur);cur=''}lines.push(wd.slice(0,per));wd=wd.slice(per)}
+   if((cur+' '+wd).trim().length>per){lines.push(cur);cur=wd}else cur=(cur?cur+' ':'')+wd});if(cur)lines.push(cur)});
+ var perPage=Math.floor((PH-2*MY)/LH),pages=[];for(var i=0;i<lines.length;i+=perPage)pages.push(lines.slice(i,i+perPage));if(!pages.length)pages=[['(documento vacío)']];
+ var enc=new TextEncoder(),parts=[],len=0,offs=[];
+ function put(x){var u=typeof x==='string'?enc.encode(x):x;parts.push(u);len+=u.length}
+ function obj(n,b){offs[n]=len;put(n+' 0 obj\n');put(b);put('\nendobj\n')}
+ function lat1(s){var u=new Uint8Array(s.length);for(var q=0;q<s.length;q++){var c=s.charCodeAt(q);u[q]=c<256?c:63}return u}
+ function esc(s){return s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)')}
+ put('%PDF-1.4\n');var kids=[];for(var p=0;p<pages.length;p++)kids.push((4+p*2)+' 0 R');
+ obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Count '+pages.length+'/Kids['+kids.join(' ')+']>>');
+ obj(3,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>');
+ for(var g=0;g<pages.length;g++){var n=4+g*2,cs='BT /F1 '+FS+' Tf '+LH+' TL '+MX+' '+(PH-MY)+' Td ';
+  pages[g].forEach(function(l){cs+='('+esc(l)+') Tj T* '});cs+='ET';var cb=lat1(cs);
+  obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+PW+' '+PH+']/Resources<</Font<</F1 3 0 R>>>>/Contents '+(n+1)+' 0 R>>');
+  offs[n+1]=len;put((n+1)+' 0 obj\n<</Length '+cb.length+'>>\nstream\n');put(cb);put('\nendstream\nendobj\n')}
+ var total=3+pages.length*2,xr=len;put('xref\n0 '+(total+1)+'\n0000000000 65535 f \n');
+ for(var z=1;z<=total;z++)put(('0000000000'+offs[z]).slice(-10)+' 00000 n \n');
+ put('trailer\n<</Size '+(total+1)+'/Root 1 0 R>>\nstartxref\n'+xr+'\n%%EOF');
+ var out=new Uint8Array(len),o=0;parts.forEach(function(u){out.set(u,o);o+=u.length});return out}
+function paginaBlanca(cv){try{if(window.NBForceBlank)return true;var s=document.createElement('canvas');s.width=80;s.height=Math.max(8,Math.round(80*cv.height/cv.width));var x=s.getContext('2d');x.drawImage(cv,0,0,s.width,s.height);var d=x.getImageData(0,0,s.width,s.height).data,n=0;for(var i=0;i<d.length;i+=4)if(d[i]<235||d[i+1]<235||d[i+2]<235)n++;return n<3}catch(e){return false}}
+function htmlAPdf(html){return new Promise(function(res,rej){
+ var W=794,M=40,CW=W-2*M,CH=1123-2*M,S=2,f=document.createElement('iframe');
+ f.setAttribute('sandbox','allow-same-origin');f.style.cssText='position:fixed;left:-20000px;top:0;width:'+CW+'px;height:800px;border:0;visibility:hidden';
+ var fin=false;function limp(){try{f.remove()}catch(e){}}
+ f.onload=function(){if(fin)return;fin=true;setTimeout(function(){try{
+  var doc=f.contentDocument;
+  imgsADatos(doc).then(function(){
+   var css=cssDe(doc),bd=doc.body,attrs='',ha=doc.documentElement.attributes,ba=bd.attributes,i2,bcls=bd.className||'',bsty=bd.getAttribute('style')||'';
+   for(i2=0;i2<ha.length;i2++)if(!/^(class|style|lang)$/.test(ha[i2].name))attrs+=' '+ha[i2].name+'="'+String(ha[i2].value).replace(/"/g,'&quot;')+'"';
+   for(i2=0;i2<ba.length;i2++)if(!/^(class|style)$/.test(ba[i2].name))attrs+=' '+ba[i2].name+'="'+String(ba[i2].value).replace(/"/g,'&quot;')+'"';
+   var innerHtml=bd.innerHTML;
+   /* se mide con el MISMO css (modo impresión) que se va a dibujar */
+   var olds=doc.querySelectorAll('style,link[rel=stylesheet]');for(i2=0;i2<olds.length;i2++)olds[i2].remove();
+   var st=doc.createElement('style');st.textContent=css;doc.head.appendChild(st);
+   bd.removeAttribute('class');bd.removeAttribute('style');bd.style.cssText='margin:0;padding:0;background:#fff';
+   bd.innerHTML='<div class="__nb '+bcls+'"'+attrs+' style="display:block;margin:8px;background:#fff;'+bsty.replace(/"/g,'&quot;')+'">'+innerHtml+'</div>';
+   var wr=bd.firstChild,h=Math.max(bd.scrollHeight,wr.scrollHeight+16),cand=[],els=wr.getElementsByTagName('*');
+   for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.height>0)cand.push(Math.round(r.bottom))}
+   cand.sort(function(a,b){return a-b});
+   if(cand.length&&cand[cand.length-1]>h)h=cand[cand.length-1]+8;
+   var txt=extractText(wr),cuts=[],st0=0;while(st0<h-2){var lim=st0+CH,en;if(h<=lim)en=h;else{en=0;for(var c=0;c<cand.length;c++){if(cand[c]>lim)break;if(cand[c]>st0+CH*0.45)en=cand[c]}if(!en)en=lim}cuts.push([st0,en]);st0=en}
+   var w=doc.createElement('div');w.innerHTML=innerHtml;var inner=new XMLSerializer().serializeToString(w).replace(/^<div[^>]*>/,'').replace(/<\/div>$/,'');
+   var res2=[],idx=0,blancas=0;
+   (function next(){if(idx>=cuts.length){limp();if(blancas===cuts.length&&txt.replace(/\s/g,'').length>20){nbMsg('Se generó el PDF en modo texto.',false);res(armarPdfTexto(txt))}else res(armarPdf(res2,W,M));return}
+    var a=cuts[idx][0],b=cuts[idx][1],H=Math.max(1,b-a);
+    var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+CW+'" height="'+H+'"><rect width="100%" height="100%" fill="#fff"/><foreignObject x="0" y="0" width="'+CW+'" height="'+H+'"><div xmlns="http://www.w3.org/1999/xhtml" style="width:'+CW+'px;height:'+H+'px;overflow:hidden;background:#fff"><div class="__nb '+(bd.className||'')+'"'+attrs+' style="display:block;margin:8px;background:#fff;'+(bd.getAttribute('style')||'').replace(/"/g,'&quot;')+';transform:translateY(-'+(a)+'px)"><style>'+css.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</style>'+inner+'</div></div></foreignObject></svg>';
+    var im=new Image();im.onload=function(){try{
+      var cv=document.createElement('canvas');cv.width=CW*S;cv.height=H*S;var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);
+      if(paginaBlanca(cv))blancas++;var d=cv.toDataURL('image/jpeg',0.88),bin=atob(d.slice(d.indexOf(',')+1)),u=new Uint8Array(bin.length);for(var q=0;q<bin.length;q++)u[q]=bin.charCodeAt(q);
+      res2.push({jpg:u,w:CW,h:H,pw:cv.width,ph:cv.height});idx++;setTimeout(next,0)}catch(e){limp();if(txt.replace(/\s/g,'').length>20){res(armarPdfTexto(txt))}else rej(e)}};
+    im.onerror=function(){limp();if(txt.replace(/\s/g,'').length>20){nbMsg('Se generó el PDF en modo texto.',false);res(armarPdfTexto(txt))}else rej(new Error('No se pudo dibujar la página '+(idx+1)))};
+    im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)})()
+  }).catch(function(e){limp();rej(e)})}catch(e){limp();rej(e)}},350)};
+ document.body.appendChild(f);f.srcdoc=String(html)})}
+function nombrePdf(t){var d=new Date(),p=function(n){return('0'+n).slice(-2)};
+ return(String(t||document.title||'Documento').replace(/[^\w\- áéíóúñÁÉÍÓÚÑ]/g,'').trim().replace(/\s+/g,'_').slice(0,60)||'Documento')+'_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'.pdf'}
+window.NBPdf=htmlAPdf;
+NBPrint.html=function(h,t){
+ nbMsg('⏳ Generando PDF…');
+ htmlAPdf(h).then(function(u8){nbMsg('');call('saveFile',nombrePdf(t),'application/pdf',b64a(u8))})
+ .catch(function(e){nbMsg('No se pudo armar el PDF ('+(e&&e.message||e)+'). Abriendo impresión de Android…',true);try{NB.printHtml(String(h),String(t||document.title||'Documento'))}catch(x){}});
+ return true};
+function call(m){try{if(typeof NB[m]==='function')return NB[m].apply(NB,[].slice.call(arguments,1))}catch(e){}return undefined}
+call('requestAllPermissions');
+function openExt(u){u=String(u||'');if(!u)return;if(NB.openExternal)call('openExternal',u);else location.href=u}
+window.NBOpenExt=openExt;
+
+/* ---- imprimir la página actual (con los valores cargados y las firmas) ---- */
+function cleanDoc(){
+ var c=document.documentElement.cloneNode(true);
+ var s=document.querySelectorAll('input,textarea,select'),d=c.querySelectorAll('input,textarea,select');
+ for(var i=0;i<s.length&&i<d.length;i++){var a=s[i],b=d[i];
+  if(a.tagName==='TEXTAREA')b.textContent=a.value;
+  else if(a.tagName==='SELECT'){for(var k=0;k<b.options.length;k++){if(k===a.selectedIndex)b.options[k].setAttribute('selected','');else b.options[k].removeAttribute('selected')}}
+  else if(a.type==='checkbox'||a.type==='radio'){if(a.checked)b.setAttribute('checked','');else b.removeAttribute('checked')}
+  else if(a.type!=='file'&&a.type!=='password')b.setAttribute('value',a.value)}
+ var cs=document.querySelectorAll('canvas'),cd=c.querySelectorAll('canvas');
+ for(var j=0;j<cs.length&&j<cd.length;j++){try{var im=document.createElement('img');im.src=cs[j].toDataURL();im.style.maxWidth='100%';cd[j].parentNode.replaceChild(im,cd[j])}catch(e){}}
+ var sc=c.querySelectorAll('script');for(var x=0;x<sc.length;x++)sc[x].parentNode.removeChild(sc[x]);
+ return '<!DOCTYPE html>'+c.outerHTML}
+window.print=function(){NBPrint.html(cleanDoc(),document.title)};
+
+/* ---- ventanas nuevas: informes para imprimir y enlaces externos ---- */
+var _open=window.open;
+window.open=function(u){
+ u=u==null?'':String(u);
+ if(!u||u==='about:blank'){
+  var buf='',doc={title:'',write:function(){buf+=[].join.call(arguments,'')},writeln:function(){buf+=[].join.call(arguments,'')+'\n'},open:function(){buf='';return doc},close:function(){}};
+  var fw={closed:false,opener:window,document:doc,focus:function(){},blur:function(){},close:function(){fw.closed=true},print:function(){NBPrint.html(buf,doc.title||document.title)}};
+  var loc={assign:openExt,replace:openExt};Object.defineProperty(loc,'href',{set:openExt,get:function(){return 'about:blank'}});
+  Object.defineProperty(fw,'location',{get:function(){return loc},set:function(x){openExt(x)}});
+  return fw}
+ var abs;try{abs=new URL(u,location.href)}catch(e){abs=null}
+ if(abs&&abs.origin!==location.origin){openExt(abs.href);return {closed:false,close:function(){},focus:function(){}}}
+ return _open.apply(window,arguments)};
+
+/* ---- descargas (Excel, Word, PDF, CSV, respaldos) ---- */
+var _rev=URL.revokeObjectURL;URL.revokeObjectURL=function(u){setTimeout(function(){try{_rev.call(URL,u)}catch(e){}},120000)};
+function save(href,name){
+ fetch(href).then(function(r){return r.blob()}).then(function(b){var fr=new FileReader();fr.onload=function(){var s=String(fr.result),i=s.indexOf(',');call('saveFile',name||'archivo',b.type||'application/octet-stream',s.slice(i+1))};fr.readAsDataURL(b)})
+ .catch(function(e){alert('No se pudo guardar el archivo: '+e.message)})}
+window.NBSave=save;
+var _click=HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click=function(){if(this.hasAttribute('download')&&/^(blob:|data:)/.test(this.href)){save(this.href,this.getAttribute('download')||'archivo');return}return _click.apply(this,arguments)};
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a');if(!a||!a.href)return;
+ if(a.hasAttribute('download')&&/^(blob:|data:)/.test(a.href)){e.preventDefault();save(a.href,a.getAttribute('download')||'archivo');return}
+ if(a.target==='_blank'||/^(mailto:|tel:|whatsapp:|geo:)/i.test(a.href)){var abs;try{abs=new URL(a.href)}catch(x){abs=null}if(abs&&abs.origin!==location.origin){e.preventDefault();openExt(abs.href)}}},true);
+
+/* ---- GPS forzado: permisos + GPS nativo + GPS del navegador, el primero que responda ---- */
+if(navigator.geolocation){
+ var G=navigator.geolocation,_gcp=G.getCurrentPosition.bind(G);
+ var nat=function(){var r=String(call('getNativeLocation')||'');if(r.indexOf(',')<0)return null;var p=r.split(',');return{coords:{latitude:+p[0],longitude:+p[1],accuracy:+p[2]||20,altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:+p[3]||Date.now()}};
+ G.getCurrentPosition=function(ok,err,opt){
+  call('requestAllPermissions');call('startLocation');
+  var done=false,t0=Date.now(),lim=Math.max(8000,(opt&&opt.timeout)||15000);
+  function fin(p){if(done)return;done=true;try{ok(p)}catch(e){}}
+  try{_gcp(fin,function(){},{enableHighAccuracy:true,timeout:lim,maximumAge:0})}catch(e){}
+  (function poll(){if(done)return;var p=nat();
+   if(p&&Date.now()-p.timestamp<120000){fin(p);return}
+   if(Date.now()-t0>lim){if(p){fin(p);return}done=true;
+    if(call('isLocationEnabled')===false&&confirm('La ubicación del celular está apagada. ¿Abrir la configuración para activarla?'))call('openLocationSettings');
+    if(err)try{err({code:3,message:'Sin señal GPS'})}catch(e){}return}
+   setTimeout(poll,500)})()};
+}
+
+/* ---- giroscopio / inclinómetro: si el navegador no entrega datos, los manda el sensor nativo ---- */
+var lastReal=0,_ael=window.addEventListener;
+_ael.call(window,'deviceorientation',function(e){if(e.isTrusted&&e.beta!=null)lastReal=Date.now()},true);
+window.__nbOri=function(a,b,g){if(Date.now()-lastReal<1500)return;var ev;
+ try{ev=new DeviceOrientationEvent('deviceorientation',{alpha:a,beta:b,gamma:g,absolute:false})}catch(x){ev=document.createEvent('Event');ev.initEvent('deviceorientation',true,true);ev.alpha=a;ev.beta=b;ev.gamma=g}
+ window.dispatchEvent(ev)};
+try{[window.DeviceOrientationEvent,window.DeviceMotionEvent].forEach(function(E){if(E){try{Object.defineProperty(E,'requestPermission',{configurable:true,writable:true,value:function(){call('startSensors');return Promise.resolve('granted')}})}catch(x){E.requestPermission=function(){call('startSensors');return Promise.resolve('granted')}}}})}catch(e){}
+window.addEventListener=function(t){if(t==='deviceorientation'||t==='deviceorientationabsolute'||t==='devicemotion')call('startSensors');return _ael.apply(this,arguments)};
+})();
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b2a6b">
+<script>
+(function(){try{if(window.AndroidPrintBridge||!/^https?:$/.test(location.protocol))return;
+if('serviceWorker' in navigator)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){})}catch(e){}})();
+</script>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Baremo Pericial Pro — Valoración del Daño Corporal (Argentina / Salta)</title>
+  <style>
+    /* =========================================================================
+       SISTEMA DE DISEÑO INSTITUCIONAL 100% OFFLINE (NOTE 10+ & IPAD PRO 12.9")
+       ========================================================================= */
+    :root {
+      --navy-950: #071426;
+      --navy-900: #0c2340;
+      --navy-800: #15355e;
+      --navy-700: #1f4b82;
+      --navy-100: #e7eff8;
+      --navy-50:  #f4f7fb;
+
+      --gold-600: #c99700;
+      --gold-500: #e0ad1f;
+      --gold-100: #fef6d8;
+
+      --green-700: #166534;
+      --green-600: #15803d;
+      --green-100: #dcfce7;
+      --green-50:  #f0fdf4;
+
+      --amber-700: #b45309;
+      --amber-600: #d97706;
+      --amber-100: #fef3c7;
+      --amber-50:  #fffbeb;
+
+      --red-700: #991b1b;
+      --red-600: #dc2626;
+      --red-100: #fee2e2;
+      --red-50:  #fef2f2;
+
+      --slate-900: #0f172a;
+      --slate-800: #1e293b;
+      --slate-700: #334155;
+      --slate-600: #475569;
+      --slate-500: #64748b;
+      --slate-300: #cbd5e1;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --white:     #ffffff;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 3px rgba(7, 20, 38, 0.08);
+      --shadow-md: 0 4px 16px rgba(7, 20, 38, 0.12);
+      --shadow-lg: 0 12px 32px rgba(7, 20, 38, 0.24);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      --font-serif: Georgia, "Times New Roman", serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background: var(--navy-50);
+      color: var(--slate-900);
+      font-size: 14.5px;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    .hidden { display: none !important; }
+
+    /* =========================================================================
+       PANTALLA DE LOGIN CON SEGURIDAD ANTIHACKEO
+       ========================================================================= */
+    .login-screen {
+      min-height: 100vh;
+      background: linear-gradient(150deg, var(--navy-950) 0%, var(--navy-900) 55%, var(--navy-800) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--white);
+      border-radius: 18px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      border-top: 5px solid var(--gold-500);
+    }
+
+    .login-header {
+      background: linear-gradient(135deg, var(--navy-900) 0%, var(--navy-800) 100%);
+      color: var(--white);
+      padding: 24px 20px 18px 20px;
+      text-align: center;
+      border-bottom: 2px solid rgba(224, 173, 31, 0.35);
+    }
+
+    .login-crest {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 10px auto;
+      border-radius: 50%;
+      background: rgba(224, 173, 31, 0.16);
+      border: 2.5px solid var(--gold-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+    }
+
+    .login-header h1 { margin: 0; font-size: 1.08rem; font-weight: 900; }
+    .login-header .doc { margin: 5px 0 2px 0; font-size: 0.9rem; font-weight: 700; color: var(--gold-500); }
+    .login-header .sub { margin: 0; font-size: 0.77rem; color: #cbdcf0; }
+
+    .login-body { padding: 22px; }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--navy-100);
+      color: var(--navy-900);
+      margin-bottom: 14px;
+    }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green-600); display: inline-block; }
+    .dot.offline { background: var(--amber-600); }
+
+    .pass-wrap { position: relative; display: flex; align-items: center; }
+    .pass-wrap input { padding-right: 44px; }
+    .eye-btn {
+      position: absolute;
+      right: 5px;
+      width: 36px;
+      height: 36px;
+      border: none;
+      background: transparent;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+
+    .login-error {
+      background: var(--red-50);
+      border: 1.5px solid var(--red-600);
+      color: var(--red-700);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 0.81rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .btn-login {
+      width: 100%;
+      min-height: 46px;
+      border: none;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, var(--gold-500) 0%, #eab308 100%);
+      color: var(--navy-950);
+      font-size: 0.95rem;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 3px 12px rgba(224, 173, 31, 0.35);
+    }
+
+    .login-hint {
+      margin-top: 12px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--slate-100);
+      font-size: 0.74rem;
+      color: var(--slate-600);
+      text-align: center;
+    }
+
+    /* =========================================================================
+       CABECERA FIJA Y NAVEGACIÓN ADAPTATIVA
+       ========================================================================= */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      background: linear-gradient(135deg, var(--navy-950) 0%, var(--navy-900) 60%, var(--navy-800) 100%);
+      color: var(--white);
+      box-shadow: var(--shadow-md);
+      border-bottom: 2.5px solid var(--gold-500);
+    }
+
+    .header-top {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; flex: 1 1 280px; }
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(224, 173, 31, 0.16);
+      border: 1.5px solid var(--gold-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+
+    .brand h1 { margin: 0; font-size: 0.96rem; font-weight: 900; line-height: 1.2; }
+    .brand p { margin: 2px 0 0 0; font-size: 0.73rem; color: #d6e4f5; }
+    .brand p strong { color: var(--gold-500); }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    .net-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .btn-top {
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      cursor: pointer;
+      min-height: 34px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .btn-top-gold { background: var(--gold-500); color: var(--navy-950); }
+    .btn-top-ghost { background: rgba(255,255,255,0.14); color: var(--white); border: 1px solid rgba(255,255,255,0.24); }
+    .btn-top-red { background: var(--red-600); color: var(--white); }
+
+    .tab-bar { background: rgba(7, 20, 38, 0.72); border-top: 1px solid rgba(255,255,255,0.1); }
+    .tab-bar-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 0 10px;
+      display: flex;
+      gap: 3px;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: #c8daf0;
+      border: none;
+      border-bottom: 3px solid transparent;
+      padding: 10px 13px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      min-height: 42px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tab-btn.active {
+      color: var(--gold-500);
+      border-bottom-color: var(--gold-500);
+      background: rgba(224, 173, 31, 0.12);
+    }
+
+    .pill-counter {
+      background: var(--gold-500);
+      color: var(--navy-950);
+      font-size: 0.68rem;
+      font-weight: 900;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    /* =========================================================================
+       BANNER DE RESULTADO PERICIAL EN TIEMPO REAL
+       ========================================================================= */
+    .summary-wrap { max-width: 1380px; margin: 12px auto 0 auto; padding: 0 14px; }
+    .summary-banner {
+      background: linear-gradient(135deg, var(--navy-900) 0%, var(--navy-800) 100%);
+      color: var(--white);
+      border-radius: var(--radius-lg);
+      padding: 14px 18px;
+      box-shadow: var(--shadow-md);
+      border-left: 6px solid var(--gold-500);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .sum-main h2 { margin: 0; font-size: 0.95rem; font-weight: 900; color: var(--gold-500); }
+    .sum-main p { margin: 3px 0 0 0; font-size: 0.8rem; color: #dbeafe; }
+
+    .sum-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(100px, 1fr));
+      gap: 8px;
+      flex: 1 1 420px;
+      max-width: 560px;
+    }
+
+    .kpi-box {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      text-align: center;
+    }
+    .kpi-box.total { background: rgba(224, 173, 31, 0.22); border-color: var(--gold-500); }
+    .kpi-lbl { display: block; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; opacity: 0.88; }
+    .kpi-val { display: block; font-size: 1.05rem; font-weight: 900; font-family: var(--font-mono); }
+    .kpi-box.total .kpi-val { color: var(--gold-500); font-size: 1.18rem; }
+
+    /* =========================================================================
+       CONTENEDOR, TARJETAS, FORMULARIOS Y BOTONES
+       ========================================================================= */
+    .main-container { max-width: 1380px; margin: 14px auto 48px auto; padding: 0 14px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+
+    .card-header {
+      background: var(--navy-50);
+      border-bottom: 1px solid var(--slate-200);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: var(--navy-900);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-badge {
+      background: var(--navy-900);
+      color: var(--gold-500);
+      font-size: 0.72rem;
+      font-weight: 900;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .card-body { padding: 16px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 0.78rem; font-weight: 700; color: var(--slate-800); }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="date"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1.5px solid var(--slate-300);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.86rem;
+      color: var(--slate-900);
+      background: var(--white);
+      min-height: 40px;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--navy-800);
+      box-shadow: 0 0 0 3px rgba(21, 53, 94, 0.14);
+    }
+
+    .btn {
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 9px 14px;
+      font-size: 0.81rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-navy { background: var(--navy-900); color: var(--white); }
+    .btn-gold { background: var(--gold-500); color: var(--navy-950); }
+    .btn-green { background: var(--green-600); color: var(--white); }
+    .btn-blue { background: #1d4ed8; color: var(--white); }
+    .btn-teal { background: #0f766e; color: var(--white); }
+    .btn-red { background: var(--red-600); color: var(--white); }
+    .btn-soft { background: var(--slate-200); color: var(--slate-900); }
+    .btn-sm { min-height: 33px; padding: 5px 10px; font-size: 0.75rem; }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.69rem;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .badge-navy { background: var(--navy-100); color: var(--navy-900); }
+    .badge-gold { background: var(--gold-100); color: #854d0e; }
+    .badge-green { background: var(--green-100); color: var(--green-700); }
+    .badge-red { background: var(--red-100); color: var(--red-700); }
+
+    /* Selector de módulos normativos */
+    .mod-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 8px;
+    }
+
+    .mod-btn {
+      border: 2px solid var(--slate-200);
+      background: var(--white);
+      border-radius: var(--radius-md);
+      padding: 10px 11px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mod-btn:hover { border-color: var(--navy-700); }
+    .mod-btn.active {
+      border-color: var(--navy-900);
+      background: var(--navy-100);
+      box-shadow: 0 0 0 2px rgba(224, 173, 31, 0.45);
+    }
+    .mod-btn strong { display: block; font-size: 0.83rem; color: var(--navy-950); }
+    .mod-btn small { display: block; font-size: 0.71rem; color: var(--slate-600); margin-top: 2px; }
+
+    /* Modo guiado vs libre */
+    .eval-mode-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .eval-mode-btn {
+      flex: 1 1 240px;
+      border: 2px solid var(--slate-300);
+      background: var(--white);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .eval-mode-btn.active {
+      border-color: var(--navy-900);
+      background: var(--navy-100);
+      box-shadow: 0 0 0 2px rgba(224, 173, 31, 0.45);
+    }
+    .eval-mode-btn strong { display: block; font-size: 0.84rem; color: var(--navy-950); }
+    .eval-mode-btn small { display: block; font-size: 0.73rem; color: var(--slate-600); margin-top: 2px; }
+
+    .diag-assist-box {
+      background: #fffdf5;
+      border: 1.5px solid var(--gold-600);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .diag-sugg-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .diag-sugg-chip {
+      border: 1px solid var(--navy-700);
+      background: var(--white);
+      color: var(--navy-950);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .diag-sugg-chip:hover { background: var(--navy-100); }
+
+    .breakdown-box {
+      background: var(--navy-50);
+      border: 1.5px solid var(--navy-700);
+      border-left: 5px solid var(--navy-900);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-top: 14px;
+      font-size: 0.82rem;
+    }
+    .breakdown-box h4 { margin: 0 0 8px 0; font-size: 0.87rem; color: var(--navy-950); }
+    .breakdown-steps { margin: 0; padding-left: 18px; line-height: 1.55; }
+
+    /* Tablas */
+    .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--slate-200); border-radius: var(--radius-md); }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 0.81rem; min-width: 600px; background: var(--white); }
+    table.data-table th { background: var(--navy-900); color: var(--white); text-align: left; padding: 9px 11px; font-size: 0.75rem; font-weight: 800; }
+    table.data-table td { padding: 9px 11px; border-bottom: 1px solid var(--slate-200); vertical-align: middle; }
+    table.data-table tr:nth-child(even) td { background: var(--navy-50); }
+
+    /* =========================================================================
+       SUITE DE SENSORES, GONIÓMETRO DIGITAL, NIVEL 2D, CÁMARA Y FOTO-GONIÓMETRO
+       ========================================================================= */
+    .sensor-display {
+      background: var(--navy-950);
+      color: var(--white);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+
+    .gonio-angle-big {
+      font-size: 2.5rem;
+      font-weight: 900;
+      font-family: var(--font-mono);
+      color: var(--gold-500);
+      line-height: 1.1;
+    }
+
+    .guide-box {
+      background: var(--amber-50);
+      border: 1.5px solid var(--amber-600);
+      border-radius: var(--radius-md);
+      padding: 11px 13px;
+      font-size: 0.8rem;
+      margin-bottom: 12px;
+      color: #78350f;
+    }
+    .guide-box strong { color: var(--navy-950); }
+
+    .bubble-box {
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      border: 3px solid var(--gold-500);
+      background: radial-gradient(circle, #1e3a5f 0%, #071426 100%);
+      margin: 8px auto;
+      position: relative;
+    }
+    .bubble-cross-h, .bubble-cross-v {
+      position: absolute;
+      background: rgba(255,255,255,0.22);
+    }
+    .bubble-cross-h { left: 0; right: 0; top: 50%; height: 1px; }
+    .bubble-cross-v { top: 0; bottom: 0; left: 50%; width: 1px; }
+    .bubble-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--gold-500);
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 10px rgba(224, 173, 31, 0.85);
+      transition: left 0.08s, top 0.08s;
+    }
+
+    .cam-wrap {
+      position: relative;
+      background: #000;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      min-height: 220px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+    .cam-wrap video { width: 100%; max-height: 360px; object-fit: cover; display: block; }
+    .cam-overlay-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .media-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .media-item {
+      border: 1.5px solid var(--slate-200);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--white);
+    }
+    .media-item img, .media-item video { width: 100%; height: 140px; object-fit: cover; display: block; background: #000; }
+    .media-item-body { padding: 7px 8px; font-size: 0.74rem; }
+
+    .photo-gonio-canvas {
+      width: 100%;
+      max-height: 400px;
+      background: #000;
+      border-radius: var(--radius-sm);
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+      margin: 8px 0;
+    }
+
+    /* =========================================================================
+       HOJA OFICIAL EDITABLE DEL INFORME MÉDICO-LEGAL (A4)
+       ========================================================================= */
+    .report-sheet {
+      background: var(--white);
+      border: 1.5px solid var(--slate-300);
+      border-radius: var(--radius-md);
+      padding: 26px 30px;
+      color: #000;
+      font-family: var(--font-serif);
+      font-size: 0.94rem;
+      line-height: 1.55;
+      min-height: 480px;
+    }
+
+    .report-sheet h2 { font-family: var(--font-sans); font-size: 1.08rem; color: var(--navy-900); margin: 0 0 4px 0; text-transform: uppercase; }
+    .report-sheet .rep-sec {
+      font-family: var(--font-sans);
+      background: var(--navy-100);
+      color: var(--navy-950);
+      font-weight: 800;
+      font-size: 0.82rem;
+      padding: 5px 10px;
+      border-left: 4px solid var(--navy-900);
+      margin: 14px 0 8px 0;
+      text-transform: uppercase;
+    }
+
+    .rep-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-family: var(--font-sans); font-size: 0.81rem; }
+    .rep-table th, .rep-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    .rep-table th { background: #f1f5f9; color: var(--navy-950); }
+
+    .legal-card {
+      border: 1px solid var(--slate-200);
+      border-left: 4px solid var(--navy-800);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      margin-bottom: 10px;
+      background: var(--white);
+    }
+    .legal-card h4 { margin: 0 0 3px 0; font-size: 0.88rem; color: var(--navy-950); }
+    .legal-card p { margin: 4px 0 8px 0; font-size: 0.8rem; color: var(--slate-700); }
+
+    .code-box {
+      background: #0b1627;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      overflow-x: auto;
+      white-space: pre;
+      line-height: 1.45;
+    }
+
+    /* MODAL Y TOAST */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 20, 38, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 2500;
+    }
+    .modal-box {
+      background: var(--white);
+      border-radius: var(--radius-lg);
+      width: 100%;
+      max-width: 580px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      border-top: 4px solid var(--gold-500);
+    }
+    .modal-head {
+      background: var(--navy-900);
+      color: var(--white);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-head h3 { margin: 0; font-size: 0.94rem; }
+    .modal-close { background: transparent; border: none; color: var(--white); font-size: 1.4rem; cursor: pointer; }
+    .modal-body { padding: 16px; max-height: 75vh; overflow-y: auto; font-size: 0.85rem; }
+    .modal-foot { padding: 10px 16px; background: var(--navy-50); border-top: 1px solid var(--slate-200); display: flex; justify-content: flex-end; gap: 8px; }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: var(--navy-950);
+      color: var(--white);
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      font-size: 0.82rem;
+      font-weight: 700;
+      z-index: 3000;
+      border-left: 5px solid var(--gold-500);
+      max-width: 380px;
+    }
+    .toast.success { border-left-color: var(--green-600); }
+    .toast.warn { border-left-color: var(--amber-600); }
+    .toast.error { border-left-color: var(--red-600); }
+
+    @media (max-width: 680px) {
+      .sum-kpis { grid-template-columns: repeat(2, 1fr); }
+      .report-sheet { padding: 14px; }
+      .toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+    }
+
+    @media print {
+      @page { size: A4 portrait; margin: 14mm; }
+      body { background: #fff !important; }
+      #login-screen, .app-header, .summary-wrap, .no-print,
+      #tab-calc, #tab-sensores, #tab-legal, #tab-expedientes, #tab-seguridad,
+      .modal-backdrop, .toast { display: none !important; }
+      #app-shell, #tab-informe { display: block !important; }
+      .main-container { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+      #tab-informe .card { border: none !important; box-shadow: none !important; }
+      #tab-informe .card-header { display: none !important; }
+      #tab-informe .card-body { padding: 0 !important; }
+      .report-sheet { border: none !important; padding: 0 !important; }
+      .rep-sec { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================================
+       PANTALLA DE LOGIN CON PROTECCIÓN ANTIHACKEO (SHA-256 + BLOQUEO 5 FALLOS)
+       ========================================================================= -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="login-crest" aria-hidden="true">⚖️</div>
+        <h1>Baremo Pericial Pro • Valoración del Daño Corporal</h1>
+        <p class="doc">Dr. Claudio Marcelo Navarrete • MP 4404</p>
+        <p class="sub">Medicina del Trabajo y Pericial • Salta Capital, Argentina • Offline / WiFi</p>
+      </div>
+      <form id="login-form" class="login-body" autocomplete="off">
+        <div class="status-pill">
+          <span class="dot" id="login-net-dot"></span>
+          <span id="login-net-txt">Listo • Funciona con WiFi y sin WiFi</span>
+        </div>
+
+        <div id="login-error" class="login-error hidden" role="alert"></div>
+
+        <div class="field" style="margin-bottom:12px;">
+          <label for="login-user">Usuario</label>
+          <input type="text" id="login-user" value="admin" placeholder="Usuario autorizado" required>
+        </div>
+
+        <div class="field" style="margin-bottom:14px;">
+          <label for="login-pass">Contraseña</label>
+          <div class="pass-wrap">
+            <input type="password" id="login-pass" placeholder="Ingresá tu contraseña" required>
+            <button type="button" class="eye-btn" onclick="togglePass('login-pass', this)" aria-label="Mostrar clave">👁️</button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-login" id="btn-login-submit">🔓 Ingresar al Sistema Pericial</button>
+
+        <div class="login-hint">
+          Acceso inicial: Usuario <strong>admin</strong> • Contraseña <strong>salta4404</strong><br>
+          (Podés cambiarla y crear nuevos usuarios en 🔐 Seguridad / Usuarios / Google)
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       INTERFAZ PRINCIPAL DE LA APLICACIÓN
+       ========================================================================= -->
+  <div id="app-shell" class="hidden">
+
+    <header class="app-header">
+      <div class="header-top">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">⚖️</div>
+          <div>
+            <h1>Baremo Pericial Pro — Valoración del Daño Corporal</h1>
+            <p><strong id="hdr-doctor">Dr. Claudio Marcelo Navarrete • MP 4404</strong> | Salta Capital, Argentina • Dto. 549/25 • Altube–Rinaldi • 478/98</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="net-pill"><span class="dot" id="hdr-net-dot"></span><span id="hdr-net-txt">Online</span></span>
+          <button type="button" class="btn-top btn-top-gold" onclick="saveCurrentCase()">💾 Guardar</button>
+          <button type="button" class="btn-top btn-top-ghost" onclick="confirmResetCase()">🧹 Nuevo</button>
+          <button type="button" class="btn-top btn-top-red" onclick="logout()">Salir</button>
+        </div>
+      </div>
+
+      <nav class="tab-bar" role="tablist">
+        <div class="tab-bar-inner">
+          <button type="button" class="tab-btn active" data-tab="tab-calc" onclick="switchTab('tab-calc', this)">🧮 Baremo y Cálculo</button>
+          <button type="button" class="tab-btn" data-tab="tab-sensores" onclick="switchTab('tab-sensores', this)">📐 Sensores / Goniómetro / Cámara</button>
+          <button type="button" class="tab-btn" data-tab="tab-informe" onclick="switchTab('tab-informe', this)">📄 Informes y PDF</button>
+          <button type="button" class="tab-btn" data-tab="tab-legal" onclick="switchTab('tab-legal', this)">⚖️ Fuentes Legales y Fallos</button>
+          <button type="button" class="tab-btn" data-tab="tab-expedientes" onclick="switchTab('tab-expedientes', this)">🗂️ Expedientes y Backups <span class="pill-counter" id="cases-count">0</span></button>
+          <button type="button" class="tab-btn" data-tab="tab-seguridad" onclick="switchTab('tab-seguridad', this)">🔐 Seguridad / Usuarios / Google</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- BANNER RESUMEN EN TIEMPO REAL -->
+    <section class="summary-wrap">
+      <div class="summary-banner">
+        <div class="sum-main">
+          <h2 id="sum-mod-title">ART / SRT — Decreto 549/2025 (Vigente 2026)</h2>
+          <p id="sum-mod-sub">Suma aritmética con topes por segmento + Fórmula de Balthazard (Capacidad Restante) + Ponderación unificada.</p>
+        </div>
+        <div class="sum-kpis">
+          <div class="kpi-box"><span class="kpi-lbl">Base / Balthazard</span><span class="kpi-val" id="kpi-base">0.00%</span></div>
+          <div class="kpi-box"><span class="kpi-lbl">Ponderación / Adic.</span><span class="kpi-val" id="kpi-pond">+0.00%</span></div>
+          <div class="kpi-box"><span class="kpi-lbl">Cap. Restante</span><span class="kpi-val" id="kpi-cr">100.0%</span></div>
+          <div class="kpi-box total"><span class="kpi-lbl">Incapacidad Final</span><span class="kpi-val" id="kpi-total">0.00%</span></div>
+        </div>
+      </div>
+    </section>
+
+    <main class="main-container">
+
+      <!-- =====================================================================
+           PESTAÑA 1: BAREMO Y CÁLCULO
+           ===================================================================== -->
+      <section id="tab-calc" class="tab-panel active">
+
+        <!-- 1. MÓDULO NORMATIVO Y EJEMPLOS DE TODO EL CUERPO -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title"><span class="step-badge">1</span> Seleccionar Fuero, Baremo Oficial y Casos Ejemplo (Todo el Cuerpo)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <select id="demo_body_select" style="min-height:36px;padding:5px 10px;font-size:0.78rem;width:auto;max-width:295px;" onchange="loadBodyExample(this.value)">
+                <option value="">🏥 Cargar Ejemplo Real por Zona Anatómica...</option>
+                <option value="oficial_549">⭐ Ejemplo Oficial Anexo Dto. 549/25 (Húmero 8% → 9.12%)</option>
+                <option value="cabeza_ojo">👁️ Cabeza / Rostro / Ojo + ORL (Tope 42%)</option>
+                <option value="col_cervical">🦴 Columna Cervical (Cervicobraquialgia + Fractura C5)</option>
+                <option value="col_lumbar">🦴 Columna Dorsolumbar (Hernia + Fractura L1 + Preex.)</option>
+                <option value="ms_completo">💪 Miembro Superior (Hombro + Muñeca + Pulgar)</option>
+                <option value="mi_completo">🦵 Miembro Inferior (Rodilla LCA + Menisco + Tobillo)</option>
+                <option value="piel_psico">🩹 Piel / Cicatriz Facial + Daño Psíquico RVAN</option>
+                <option value="civil_transito">🚗 Fuero Civil — Accidente de Tránsito (Altube–Rinaldi)</option>
+                <option value="previsional_cardio">👴 Previsional — Cardiorrespiratorio (Dto. 478/98 ≥66%)</option>
+                <option value="seguros_domestico">🛡️ Seguros de Vida / AP / Accidente Doméstico (Ley 17.418)</option>
+              </select>
+              <button type="button" class="btn btn-gold btn-sm" onclick="loadBodyExample('oficial_549')">⚡ Demo 549/25</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="mod-grid">
+              <button type="button" class="mod-btn active" id="mod-art549" onclick="selectModule('art549')">
+                <strong>🏛️ ART / SRT — Dto. 549/2025</strong>
+                <small>Vigente desde 01/02/2026 • Res. SRT 5/2026</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-art659" onclick="selectModule('art659')">
+                <strong>📜 ART / SRT — Dto. 659/1996</strong>
+                <small>Histórico (siniestros previos al 01/02/2026)</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-civil" onclick="selectModule('civil')">
+                <strong>⚖️ Fuero Civil — Altube–Rinaldi</strong>
+                <small>Arts. 1740/1746 CCyCN • Daños y Perjuicios</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-previsional" onclick="selectModule('previsional')">
+                <strong>👴 Previsional — Dto. 478/1998</strong>
+                <small>Ley 24.241 • Umbral 66% • IPS / ANSES</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-penal" onclick="selectModule('penal')">
+                <strong>🚔 Fuero Penal — Arts. 89–91 CP</strong>
+                <small>Lesiones leves, graves y gravísimas</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-seguros" onclick="selectModule('seguros')">
+                <strong>🛡️ Seguros Vida / AP / Doméstico</strong>
+                <small>Ley 17.418 • Pólizas AP • Ley 26.844</small>
+              </button>
+              <button type="button" class="mod-btn" id="mod-discapacidad" onclick="selectModule('discapacidad')">
+                <strong>♿ Discapacidad / CUD — OMS CIF</strong>
+                <small>Ley 22.431 • Ley 24.901 • AMA Guides 6ª Ed.</small>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. DATOS DEL EXPEDIENTE Y EXAMINADO -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title"><span class="step-badge">2</span> Datos del Expediente, Examinado y Anamnesis</h3>
+            <button type="button" class="btn btn-navy btn-sm" onclick="startDictation('pac_relato')">🎙️ Dictar Relato</button>
+          </div>
+          <div class="card-body">
+            <div class="grid-3" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="exp_caratula">Carátula / N° Expediente / SRT / Juzgado</label>
+                <input type="text" id="exp_caratula" class="sync-f" placeholder="Ej: CM N° 23 Salta — Expte. SRT 2026-...">
+              </div>
+              <div class="field">
+                <label for="exp_fecha_sin">Fecha del Siniestro / PMI</label>
+                <input type="date" id="exp_fecha_sin" class="sync-f">
+              </div>
+              <div class="field">
+                <label for="pac_entidad">ART / Aseguradora / Juzgado / Junta</label>
+                <input type="text" id="pac_entidad" class="sync-f" placeholder="Ej: Prevención ART / Juzgado Laboral N° 1 Salta">
+              </div>
+            </div>
+
+            <div class="grid-4" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="pac_nombre">Apellido y Nombre del Examinado</label>
+                <input type="text" id="pac_nombre" class="sync-f" placeholder="Ej: Gómez, Carlos Alberto">
+              </div>
+              <div class="field">
+                <label for="pac_dni">DNI / CUIL</label>
+                <input type="text" id="pac_dni" class="sync-f" placeholder="Ej: 30.123.456">
+              </div>
+              <div class="field">
+                <label for="pac_edad">Edad (años)</label>
+                <input type="number" id="pac_edad" class="sync-f" min="1" max="110" value="38">
+              </div>
+              <div class="field">
+                <label for="pac_preex">Preexistencia Documentada (%)</label>
+                <input type="number" id="pac_preex" class="sync-f" min="0" max="99" step="0.1" value="0">
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="pac_tarea">Tarea Habitual / Puesto / Ocupación</label>
+                <input type="text" id="pac_tarea" class="sync-f" placeholder="Ej: Operario de depósito / Chofer / Administrativo">
+              </div>
+              <div class="field">
+                <label for="pac_habil">Miembro Hábil / Dominancia</label>
+                <select id="pac_habil" class="sync-f">
+                  <option value="Diestro (Miembro superior derecho hábil)">Diestro (Miembro superior derecho hábil)</option>
+                  <option value="Zurdo (Miembro superior izquierdo hábil)">Zurdo (Miembro superior izquierdo hábil)</option>
+                  <option value="Ambidiestro">Ambidiestro</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="pac_relato">Relato del Hecho, Estudios Complementarios (RX, RMN, EMG) y Evolución</label>
+                <textarea id="pac_relato" class="sync-f" rows="3" placeholder="Mecánica del accidente/enfermedad, estudios objetivos y tratamientos realizados..."></textarea>
+              </div>
+              <div class="field">
+                <label for="ex_fisico">Examen Físico Semiológico y Goniometría</label>
+                <textarea id="ex_fisico" class="sync-f" rows="3" placeholder="Inspección, palpación, maniobras semiológicas y mediciones goniométricas..."></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. SECUELAS, MODO GUIADO VS LIBRE, PONDERACIÓN Y DESGLOSE MATEMÁTICO -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title"><span class="step-badge">3</span> Evaluación Guiada por Diagnóstico Certificado o Modo Libre + Balthazard</h3>
+            <span class="badge badge-gold">Capacidad Total Restante + Topes</span>
+          </div>
+          <div class="card-body">
+
+            <div class="eval-mode-bar">
+              <button type="button" class="eval-mode-btn active" id="mode-btn-guided" onclick="setEvalMode('guided')">
+                <strong>🤖 Modo Guiado por Diagnóstico Certificado (ART — SRT)</strong>
+                <small>Escribí el diagnóstico del certificado/RMN y la app sugiere secuela oficial, % fijo, tope y ponderación.</small>
+              </button>
+              <button type="button" class="eval-mode-btn" id="mode-btn-free" onclick="setEvalMode('free')">
+                <strong>✍️ Modo Evaluación Libre (Pericial / Judicial / Civil / Seguros)</strong>
+                <small>Valoración abierta para pericias judiciales, consultorías de parte, Altube–Rinaldi y Seguros.</small>
+              </button>
+            </div>
+
+            <!-- Asistente por diagnóstico certificado -->
+            <div id="diag-assist-panel" class="diag-assist-box">
+              <div class="grid-2" style="align-items:end;">
+                <div class="field">
+                  <label for="diag_cert_input">🩺 Diagnóstico del Certificado Médico / RMN / RX / EMG</label>
+                  <input type="text" id="diag_cert_input" placeholder="Ej: lca, menisco, hernia lumbar, humero, manguito rotador, tobillo, tunel carpiano..." oninput="runDiagAssistant()">
+                </div>
+                <div class="field">
+                  <label for="diag_reub_hint">Impacto Laboral Certificado (ajuste automático de ponderación)</label>
+                  <select id="diag_reub_hint" onchange="applyAutoPonderacionFromDiag()">
+                    <option value="">Seleccionar impacto laboral...</option>
+                    <option value="5">Secuela leve / sin reubicación (Dificultad Leve +5%)</option>
+                    <option value="10">Limita tareas habituales (Dificultad Intermedia +10%)</option>
+                    <option value="20">Requiere recalificación / cambio de puesto (Dificultad Alta +20%)</option>
+                  </select>
+                </div>
+              </div>
+              <div id="diag-sugg-container" class="diag-sugg-list">
+                <span style="font-size:0.76rem;color:var(--slate-600);">Escribí el diagnóstico certificado arriba para ver sugerencias oficiales con 1 toque.</span>
+              </div>
+            </div>
+
+            <!-- Selector de catálogo + Carga manual -->
+            <div class="grid-3" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);margin-bottom:12px;align-items:end;">
+              <div class="field" style="grid-column:span 2;">
+                <label for="cat_select">Catálogo Oficial del Módulo Seleccionado</label>
+                <select id="cat_select"></select>
+              </div>
+              <div>
+                <button type="button" class="btn btn-navy" style="width:100%;" onclick="addFromCatalog()">➕ Agregar del Catálogo</button>
+              </div>
+            </div>
+
+            <div class="grid-4" style="background:#f8fafc;padding:12px;border-radius:var(--radius-md);border:1px dashed var(--slate-300);margin-bottom:14px;align-items:end;">
+              <div class="field">
+                <label for="sec_custom_name">Secuela Personalizada / Libre</label>
+                <input type="text" id="sec_custom_name" placeholder="Ej: Limitación flexión rodilla 100°">
+              </div>
+              <div class="field">
+                <label for="sec_custom_zone">Aparato / Segmento Anatómico</label>
+                <select id="sec_custom_zone">
+                  <option value="Columna Cervical">Columna Cervical (Tope 40%)</option>
+                  <option value="Columna Dorsolumbar">Columna Dorsolumbar (Tope 60%)</option>
+                  <option value="Miembro Superior">Miembro Superior (Tope 66%)</option>
+                  <option value="Miembro Inferior">Miembro Inferior (Tope 70%)</option>
+                  <option value="Cabeza / Rostro / Ojo">Cabeza / Rostro / Ojo (Tope Ojo 42%)</option>
+                  <option value="ORL / Voz / Audición">ORL / Voz / Audición</option>
+                  <option value="Piel / Cicatrices">Piel / Cicatrices</option>
+                  <option value="Neurología / Psiquiatría">Neurología / Psiquiatría</option>
+                  <option value="Cardiorrespiratorio / Visceral">Cardiorrespiratorio / Visceral</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sec_custom_pct">Porcentaje (%)</label>
+                <input type="number" id="sec_custom_pct" min="0" max="100" step="0.1" placeholder="Ej: 8">
+              </div>
+              <div>
+                <button type="button" class="btn btn-gold" style="width:100%;" onclick="addCustomSequela()">➕ Agregar Manual</button>
+              </div>
+            </div>
+
+            <!-- Tabla de secuelas cargadas -->
+            <div class="table-wrap" style="margin-bottom:14px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:45px;">#</th>
+                    <th>Secuela / Referencia Normativa</th>
+                    <th>Segmento / Aparato</th>
+                    <th>% Tabla</th>
+                    <th>% Efectivo</th>
+                    <th style="width:65px;">Quitar</th>
+                  </tr>
+                </thead>
+                <tbody id="sequelas-tbody"></tbody>
+              </table>
+            </div>
+
+            <!-- PANELES DE PONDERACIÓN SEGÚN MÓDULO -->
+            <!-- ART 549/2025 -->
+            <div id="pond-art549" class="grid-3" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="p549_act">Dificultad para Actividad / Recalificación (Dto. 549/25)</label>
+                <select id="p549_act" class="sync-f">
+                  <option value="0">Sin dificultad (0%)</option>
+                  <option value="5">Leve (5%)</option>
+                  <option value="10" selected>Intermedia (10%)</option>
+                  <option value="20">Alta / Requiere recalificación (20%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="p549_edad">Factor Edad (Dto. 549/25 — Unificado)</label>
+                <select id="p549_edad" class="sync-f">
+                  <option value="auto">Automático por edad (&lt;21: 5% | 21–35: 4% | 36–45: 3% | &gt;45: 2%)</option>
+                  <option value="5">Menor de 21 años (+5%)</option>
+                  <option value="4">21 a 35 años (+4%)</option>
+                  <option value="3">36 a 45 años (+3%)</option>
+                  <option value="2">Mayor de 45 años (+2%)</option>
+                  <option value="0">No aplicar (0%)</option>
+                </select>
+              </div>
+              <div class="field" style="justify-content:center;">
+                <span id="p549-summary" style="font-size:0.8rem;color:var(--navy-900);"></span>
+              </div>
+            </div>
+
+            <!-- ART 659/1996 -->
+            <div id="pond-art659" class="grid-3 hidden" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="p659_act">Dificultad Tarea Habitual (Dto. 659/96)</label>
+                <select id="p659_act" class="sync-f">
+                  <option value="0">Ninguna (0%)</option>
+                  <option value="10">Leve (10%)</option>
+                  <option value="15">Intermedia (15%)</option>
+                  <option value="20">Alta (20%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="p659_reub">Amerita Recalificación (Dto. 659/96)</label>
+                <select id="p659_reub" class="sync-f">
+                  <option value="0">No amerita (0%)</option>
+                  <option value="10">Sí amerita (+10%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="p659_edad">Factor Edad Directo (puntos %)</label>
+                <input type="number" id="p659_edad" class="sync-f" min="0" max="4" step="0.5" value="2">
+              </div>
+            </div>
+
+            <!-- CIVIL -->
+            <div id="pond-civil" class="grid-2 hidden" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="civ_psico">Daño Psíquico Acreditado (% — Balthazard Civil)</label>
+                <input type="number" id="civ_psico" class="sync-f" min="0" max="100" step="0.5" value="0">
+              </div>
+              <div class="field">
+                <label for="civ_estetico">Perjuicio Estético Valorado (% — Balthazard Civil)</label>
+                <input type="number" id="civ_estetico" class="sync-f" min="0" max="100" step="0.5" value="0">
+              </div>
+            </div>
+
+            <!-- PREVISIONAL -->
+            <div id="pond-previsional" class="grid-3 hidden" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="prev_edad">Factor Edad Previsional (Dto. 478/98)</label>
+                <select id="prev_edad" class="sync-f">
+                  <option value="0">&lt; 40 años (0%)</option>
+                  <option value="2.5">40 a 45 años (2.5%)</option>
+                  <option value="5">46 a 50 años (5%)</option>
+                  <option value="7.5">51 a 55 años (7.5%)</option>
+                  <option value="10">&gt; 55 años (10%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="prev_edu">Nivel Educativo (Dto. 478/98)</label>
+                <select id="prev_edu" class="sync-f">
+                  <option value="0">Universitario (0%)</option>
+                  <option value="2.5">Secundario (2.5%)</option>
+                  <option value="5">Primario completo (5%)</option>
+                  <option value="7.5">Primario incompleto (7.5%)</option>
+                  <option value="10">Analfabeto (10%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="prev_comp">Factor Compensador (0–10%)</label>
+                <input type="number" id="prev_comp" class="sync-f" min="0" max="10" step="0.5" value="0">
+              </div>
+            </div>
+
+            <!-- PENAL -->
+            <div id="pond-penal" class="grid-2 hidden" style="background:var(--red-50);padding:12px;border-radius:var(--radius-md);border:1.5px solid var(--red-600);">
+              <div class="field">
+                <label for="pen_calif">Encuadre Médico-Legal Orientativo (Código Penal)</label>
+                <select id="pen_calif" class="sync-f">
+                  <option value="Art. 89 CP — Lesiones Leves (inutilidad laboral ≤ 30 días)">Art. 89 CP — Lesiones Leves (inutilidad ≤ 30 días)</option>
+                  <option value="Art. 90 CP — Lesiones Graves (inutilidad > 1 mes, debilitamiento permanente, peligro de vida o deformación rostro)">Art. 90 CP — Lesiones Graves (&gt;1 mes / debilitamiento / rostro / peligro vida)</option>
+                  <option value="Art. 91 CP — Lesiones Gravísimas (enfermedad incurable, pérdida de miembro/órgano/sentido)">Art. 91 CP — Lesiones Gravísimas (pérdida órgano/miembro/sentido)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pen_dias">Tiempo Estimado de Curación / Inutilidad Laboral (días)</label>
+                <input type="number" id="pen_dias" class="sync-f" min="1" max="365" value="35">
+              </div>
+            </div>
+
+            <!-- SEGUROS -->
+            <div id="pond-seguros" class="grid-2 hidden" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="seg_tipo">Tipo de Cobertura (Ley 17.418 / SSN)</label>
+                <select id="seg_tipo" class="sync-f">
+                  <option value="Seguro de Accidentes Personales (Invalidez Parcial Permanente)">Accidentes Personales (Invalidez Parcial)</option>
+                  <option value="Seguro de Vida Colectivo / Individual (Cláusula ITP ≥66% / 80%)">Seguro de Vida (Cláusula ITP)</option>
+                  <option value="Accidente Doméstico / Hogar / Ley 26.844">Accidente Doméstico / Hogar / Ley 26.844</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="seg_poliza">N° de Póliza / Siniestro</label>
+                <input type="text" id="seg_poliza" class="sync-f" placeholder="Ej: Póliza 88412 / Siniestro 2026-4410">
+              </div>
+            </div>
+
+            <!-- DISCAPACIDAD -->
+            <div id="pond-discapacidad" class="grid-2 hidden" style="background:var(--navy-50);padding:12px;border-radius:var(--radius-md);border:1px solid var(--slate-200);">
+              <div class="field">
+                <label for="disc_cif">Clasificador CIF (OMS)</label>
+                <input type="text" id="disc_cif" class="sync-f" placeholder="Ej: b730.3 / d450.3">
+              </div>
+              <div class="field">
+                <label for="disc_apoyo">Requerimiento de Apoyos (Ley 24.901)</label>
+                <select id="disc_apoyo" class="sync-f">
+                  <option value="No requiere apoyos de terceros">No requiere apoyos de terceros</option>
+                  <option value="Requiere rehabilitación / ortesis / ayudas técnicas">Requiere rehabilitación / ortesis</option>
+                  <option value="Requiere asistencia de terceros / acompañante (CUD)">Requiere asistencia de terceros (CUD)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- DESGLOSE MATEMÁTICO PASO A PASO -->
+            <div id="calc-breakdown-box" class="breakdown-box"></div>
+
+            <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">
+              <button type="button" class="btn btn-green" onclick="saveCurrentCase()">💾 Guardar Expediente</button>
+              <button type="button" class="btn btn-navy" onclick="switchTab('tab-informe')">📄 Generar Informe Médico-Legal →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           PESTAÑA 2: SENSORES, GONIÓMETRO DIGITAL, NIVEL 2D, CÁMARA Y FOTO-GONIÓMETRO
+           ===================================================================== -->
+      <section id="tab-sensores" class="tab-panel">
+
+        <div class="grid-2">
+          <!-- GONIÓMETRO DIGITAL CON EL CELULAR / IPAD -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">📐 Goniómetro Digital en Vivo (Note 10+ / iPad Pro)</h3>
+              <button type="button" class="btn btn-gold btn-sm" onclick="enableMotionSensors()">📡 Activar Giroscopio</button>
+            </div>
+            <div class="card-body">
+
+              <div class="grid-2" style="margin-bottom:10px;">
+                <div class="field">
+                  <label for="gonio_joint">Articulación y Movimiento</label>
+                  <select id="gonio_joint" onchange="updateGonioGuide()"></select>
+                </div>
+                <div class="field">
+                  <label for="gonio_axis">Eje del Sensor (Auto-seleccionado)</label>
+                  <select id="gonio_axis" onchange="updateGonioReadout()">
+                    <option value="beta">Eje Beta (Inclinación vertical — Flexión/Abducción)</option>
+                    <option value="gamma">Eje Gamma (Inclinación lateral — Inclinación/Desviación)</option>
+                    <option value="alpha">Eje Alpha (Rotación horizontal / Brújula)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Guía anatómica dinámica -->
+              <div id="gonio-guide-box" class="guide-box"></div>
+
+              <div class="sensor-display">
+                <div style="font-size:0.75rem;color:#cbdcf0;">Ángulo Medido (respecto a Tara 0°)</div>
+                <div class="gonio-angle-big" id="gonio-live-deg">0.0°</div>
+                <div style="font-size:0.78rem;color:#dbeafe;margin-top:4px;" id="gonio-normal-info">Rango normal: 150° • Déficit: 0°</div>
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                <button type="button" class="btn btn-gold btn-sm" onclick="tareGoniometer()">🎯 Fijar 0° (Tara Anatómica)</button>
+                <button type="button" class="btn btn-green btn-sm" onclick="captureGonioMeasurement()">📌 Registrar Medición</button>
+                <button type="button" class="btn btn-navy btn-sm" onclick="estimatePctFromGonio()">🧮 Estimar % → Secuelas</button>
+              </div>
+
+              <!-- Modo simulación manual si no hay giroscopio (PC) -->
+              <div class="field" style="background:var(--slate-100);padding:8px 10px;border-radius:var(--radius-sm);">
+                <label for="gonio_manual_slider">Ajuste manual / Prueba sin giroscopio: <strong id="gonio-slider-val">0°</strong></label>
+                <input type="range" id="gonio_manual_slider" min="0" max="180" value="0" oninput="onManualGonioSlide(this.value)">
+              </div>
+
+              <div id="gonio-records-list" style="margin-top:10px;"></div>
+            </div>
+          </div>
+
+          <!-- NIVEL POSTURAL 2D, BRÚJULA, VOZ Y GPS -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">🧭 Nivel Postural 2D, Brújula, Dictado por Voz y GPS</h3>
+              <span class="badge badge-navy">Sensores Reales</span>
+            </div>
+            <div class="card-body">
+              <div class="sensor-display" style="margin-bottom:12px;">
+                <div class="bubble-box">
+                  <div class="bubble-cross-h"></div>
+                  <div class="bubble-cross-v"></div>
+                  <div class="bubble-dot" id="bubble-dot"></div>
+                </div>
+                <div style="font-size:0.8rem;font-family:var(--font-mono);" id="level-readout">Inclinación X: 0.0° | Y: 0.0° | Brújula: --°</div>
+              </div>
+
+              <div class="grid-2" style="margin-bottom:10px;">
+                <button type="button" class="btn btn-navy" onclick="startDictation('ex_fisico')">🎙️ Dictar Examen Físico (es-AR)</button>
+                <button type="button" class="btn btn-teal" onclick="captureGPS()">📍 Capturar GPS / Fecha</button>
+              </div>
+
+              <div id="gps-readout" style="background:var(--navy-50);border:1px solid var(--slate-200);border-radius:var(--radius-sm);padding:8px 10px;font-size:0.78rem;color:var(--slate-700);">
+                GPS no capturado aún. Tocá "Capturar GPS" para estampar ubicación y hora exacta en el informe.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CÁMARA EN VIVO + SUPERPOSICIÓN GONIÓMETRO + VIDEO + FOTO-GONIÓMETRO 3 PUNTOS -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">📷 Cámara Pericial con Goniómetro Superpuesto, Video y Medición sobre Foto (3 Puntos)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn btn-navy btn-sm" onclick="startCamera()">🎥 Encender Cámara</button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="stopCamera()">⏹️ Apagar</button>
+              <button type="button" class="btn btn-gold btn-sm" id="btn-cam-gonio" onclick="toggleCamGonioOverlay()">📐 Superponer Goniómetro: OFF</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="cam-wrap">
+              <video id="cam-video" autoplay playsinline muted></video>
+              <svg id="cam-overlay-svg" class="cam-overlay-svg hidden" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet">
+                <circle cx="200" cy="180" r="95" fill="none" stroke="#e0ad1f" stroke-width="2" stroke-dasharray="5,4"/>
+                <line x1="90" y1="180" x2="310" y2="180" stroke="#e0ad1f" stroke-width="2"/>
+                <line id="cam-gonio-arm" x1="200" y1="180" x2="200" y2="85" stroke="#22c55e" stroke-width="3.5"/>
+                <circle cx="200" cy="180" r="6" fill="#e0ad1f"/>
+                <rect x="12" y="12" width="170" height="32" rx="6" fill="rgba(7,20,38,0.75)"/>
+                <text id="cam-gonio-txt" x="22" y="33" fill="#e0ad1f" font-family="monospace" font-size="16" font-weight="bold">Ángulo: 0.0°</text>
+              </svg>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <button type="button" class="btn btn-green" onclick="snapPhotoFromCamera()">📸 Capturar Foto con Sello</button>
+              <button type="button" class="btn btn-red" id="btn-rec-video" onclick="toggleVideoRecord()">🔴 Grabar Video</button>
+              <button type="button" class="btn btn-blue" onclick="document.getElementById('native-photo-input').click()">📁 Cámara Nativa / Subir Foto</button>
+              <input type="file" id="native-photo-input" accept="image/*" capture="environment" class="hidden" onchange="onNativePhotoSelected(event)">
+            </div>
+
+            <p style="font-size:0.78rem;color:var(--slate-600);margin:0 0 8px 0;">
+              💡 En cada foto capturada o subida, tocá <strong>"📐 Medir Ángulo (3 pts)"</strong> para marcar <strong>1° Referencia proximal → 2° Eje articular → 3° Referencia distal</strong> y estampar el ángulo real en la foto e informe.
+            </p>
+
+            <div id="media-gallery" class="media-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           PESTAÑA 3: INFORME MÉDICO-LEGAL EDITABLE, PDF, WORD, EMAIL, WHATSAPP
+           ===================================================================== -->
+      <section id="tab-informe" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">📄 Informe Médico-Legal Editable (Listo para Firma, PDF A4, Word, Email y WhatsApp)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <select id="report_template" style="min-height:36px;padding:5px 10px;font-size:0.78rem;width:auto;" onchange="rebuildReport(true)">
+                <option value="srt">🏛️ Formato SRT — Comisión Médica N° 23 Salta</option>
+                <option value="judicial">⚖️ Formato Poder Judicial de Salta (Laboral / Civil / Penal)</option>
+                <option value="seguros">🛡️ Formato Seguros de Vida / AP / Accidentes Domésticos</option>
+                <option value="previsional">👴 Formato Junta Médica Previsional / CUD (OMS-CIF)</option>
+              </select>
+              <button type="button" class="btn btn-gold btn-sm" onclick="rebuildReport(true)">🔄 Actualizar Plantilla</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+              <button type="button" class="btn btn-teal" onclick="window.print()">🖨️ Imprimir / Guardar PDF (A4)</button>
+              <button type="button" class="btn btn-blue" onclick="exportWordReport()">📝 Descargar Word (.doc)</button>
+              <button type="button" class="btn btn-green" onclick="shareWhatsApp()">💬 Enviar por WhatsApp</button>
+              <button type="button" class="btn btn-navy" onclick="shareEmail()">✉️ Enviar por Email</button>
+              <button type="button" class="btn btn-soft" onclick="copyReportText()">📋 Copiar Texto</button>
+            </div>
+
+            <div id="report-sheet" class="report-sheet" contenteditable="true" spellcheck="true"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           PESTAÑA 4: FUENTES LEGALES, RESOLUCIONES Y FALLOS (ARGENTINA / SALTA / MUNDO)
+           ===================================================================== -->
+      <section id="tab-legal" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">⚖️ Fuentes Legales, Resoluciones 2025–2026 y Fallos CSJN / Salta / Internacional</h3>
+            <input type="text" id="legal_search" placeholder="Filtrar ley, fallo, Salta, 549/2025..." style="max-width:260px;min-height:34px;padding:5px 10px;" oninput="renderLegalLibrary()">
+          </div>
+          <div class="card-body" id="legal-library-list"></div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           PESTAÑA 5: EXPEDIENTES Y BACKUPS (NUBE GOOGLE + CELULAR / TARJETA SD)
+           ===================================================================== -->
+      <section id="tab-expedientes" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🗂️ Expedientes Guardados y Respaldo Dual (Google Drive / Celular / Tarjeta SD)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn btn-green btn-sm" onclick="syncToGoogleCloud()">☁️ Subir a Google</button>
+              <button type="button" class="btn btn-blue btn-sm" onclick="pullFromGoogleCloud()">☁️ Restaurar de Google</button>
+              <button type="button" class="btn btn-navy btn-sm" onclick="exportFullBackupJson()">💾 Guardar Backup Celular/SD (.json)</button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="document.getElementById('import-backup-input').click()">📂 Restaurar desde Celular/SD</button>
+              <input type="file" id="import-backup-input" accept=".json" class="hidden" onchange="importFullBackupJson(event)">
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="cases-table-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           PESTAÑA 6: SEGURIDAD, USUARIOS, PERFIL MÉDICO Y GOOGLE APPS SCRIPT
+           ===================================================================== -->
+      <section id="tab-seguridad" class="tab-panel">
+
+        <!-- Perfil del Médico Firmante -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🩺 Datos del Médico Firmante (Encabezado y Firma de Informes)</h3>
+          </div>
+          <div class="card-body">
+            <div class="grid-3" style="margin-bottom:10px;">
+              <div class="field"><label for="prof_nombre">Nombre y Apellido</label><input type="text" id="prof_nombre"></div>
+              <div class="field"><label for="prof_mat">Matrícula Profesional</label><input type="text" id="prof_mat"></div>
+              <div class="field"><label for="prof_esp">Especialidad</label><input type="text" id="prof_esp"></div>
+            </div>
+            <div class="grid-3" style="margin-bottom:10px;">
+              <div class="field"><label for="prof_inst">Consultorio / Institución</label><input type="text" id="prof_inst"></div>
+              <div class="field"><label for="prof_dom">Domicilio Legal / Jurisdicción</label><input type="text" id="prof_dom"></div>
+              <div class="field"><label for="prof_contacto">Email / Teléfono</label><input type="text" id="prof_contacto"></div>
+            </div>
+            <button type="button" class="btn btn-gold" onclick="saveDoctorProfile()">💾 Guardar Datos del Médico</button>
+          </div>
+        </div>
+
+        <!-- Cambio de contraseña y gestión de usuarios -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">🔑 Cambiar mi Contraseña (SHA-256)</h3></div>
+            <div class="card-body">
+              <form id="change-pass-form" autocomplete="off">
+                <div class="field" style="margin-bottom:8px;"><label for="cp_old">Contraseña Actual</label><input type="password" id="cp_old" required></div>
+                <div class="field" style="margin-bottom:8px;"><label for="cp_new">Nueva Contraseña (mín. 6 caract.)</label><input type="password" id="cp_new" required></div>
+                <div class="field" style="margin-bottom:10px;"><label for="cp_rep">Repetir Nueva Contraseña</label><input type="password" id="cp_rep" required></div>
+                <button type="submit" class="btn btn-gold">💾 Actualizar Contraseña</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card" id="admin-users-section">
+            <div class="card-header"><h3 class="card-title">👥 Crear Usuario y Contraseña</h3></div>
+            <div class="card-body">
+              <form id="create-user-form" autocomplete="off">
+                <div class="grid-2" style="margin-bottom:8px;">
+                  <div class="field"><label for="nu_name">Nombre Completo</label><input type="text" id="nu_name" placeholder="Ej: Dra. Ana López" required></div>
+                  <div class="field"><label for="nu_user">Usuario</label><input type="text" id="nu_user" placeholder="Ej: alopez" required></div>
+                </div>
+                <div class="grid-2" style="margin-bottom:10px;">
+                  <div class="field"><label for="nu_pass">Contraseña</label><input type="password" id="nu_pass" placeholder="Mín. 6 caract." required></div>
+                  <div class="field"><label for="nu_role">Rol</label><select id="nu_role"><option value="Perito">Perito / Médico</option><option value="Administrador">Administrador</option></select></div>
+                </div>
+                <button type="submit" class="btn btn-navy">➕ Crear Usuario</button>
+              </form>
+              <div id="users-list-wrap" style="margin-top:12px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Conexión Google Apps Script (3 dispositivos a la vez) -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">☁️ Sincronización Google Apps Script (Usar en 3 Dispositivos a la vez: Note 10+, iPad Pro y PC)</h3>
+          </div>
+          <div class="card-body">
+            <div class="grid-2" style="margin-bottom:10px;align-items:end;">
+              <div class="field">
+                <label for="gas_url_input">URL de tu Web App de Google Apps Script (termina en /exec)</label>
+                <input type="text" id="gas_url_input" placeholder="https://script.google.com/macros/s/...../exec">
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-gold" onclick="saveGasUrl()">💾 Guardar URL</button>
+                <button type="button" class="btn btn-green" onclick="syncToGoogleCloud()">☁️ Probar / Subir</button>
+              </div>
+            </div>
+
+            <p style="font-size:0.81rem;color:var(--slate-700);margin:6px 0;">
+              <strong>Cómo subirlo a Google Apps Script en 4 pasos:</strong> 1) Ingresá a <strong>script.google.com</strong> → Nuevo proyecto. 2) Pegá el código de abajo en <strong>Código.gs</strong>. 3) Creá un archivo HTML llamado <strong>index</strong> y pegá este archivo completo (o usalo solo como backend Drive). 4) Tocá <strong>Implementar → Nueva implementación → Aplicación web</strong> (Ejecutar como: <em>Yo</em>; Quién tiene acceso: <em>Cualquier usuario</em>) y pegá la URL <code>/exec</code> arriba.
+            </p>
+            <div class="code-box" id="gas-code-box">function doGet(e) {
+  if (e && e.parameter && e.parameter.action === 'load') {
+    var txt = readDriveBackup_();
+    return ContentService.createTextOutput(txt || '{}').setMimeType(ContentService.MimeType.JSON);
+  }
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('Baremo Pericial Pro — Dr. Claudio Marcelo Navarrete')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function doPost(e) {
+  var body = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+  saveDriveBackup_(body);
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, ts: new Date().toISOString() }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function readDriveBackup_() {
+  var it = DriveApp.getFilesByName('BAREMO_PERICIAL_PRO_BACKUP.json');
+  return it.hasNext() ? it.next().getBlob().getDataAsString('UTF-8') : '';
+}
+
+function saveDriveBackup_(jsonStr) {
+  var it = DriveApp.getFilesByName('BAREMO_PERICIAL_PRO_BACKUP.json');
+  if (it.hasNext()) { it.next().setContent(jsonStr); }
+  else { DriveApp.createFile('BAREMO_PERICIAL_PRO_BACKUP.json', jsonStr, MimeType.PLAIN_TEXT); }
+}</div>
+            <button type="button" class="btn btn-navy btn-sm" style="margin-top:8px;" onclick="copyGasCode()">📋 Copiar Código.gs</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- MODAL UNIVERSAL (FOTO-GONIÓMETRO 3 PUNTOS Y CONFIRMACIONES) -->
+  <div id="custom-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-title">Información</h3>
+        <button type="button" class="modal-close" onclick="closeModal()">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot" id="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =======================================================================
+         1. HASH SHA-256 PURO EN JS (FUNCIONA 100% OFFLINE / FILE:// / IFRAME)
+         ======================================================================= */
+      function sha256Sync(ascii) {
+        function rightRotate(value, amount) { return (value >>> amount) | (value << (32 - amount)); }
+        var maxWord = Math.pow(2, 32);
+        var i, j, result = "";
+        var words = [];
+        var asciiBitLength = ascii.length * 8;
+        var hash = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+        var k = [
+          0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+          0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+          0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+          0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+          0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+          0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+          0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+          0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+        ];
+        ascii += "\x80";
+        while (ascii.length % 64 - 56) ascii += "\x00";
+        for (i = 0; i < ascii.length; i++) {
+          j = ascii.charCodeAt(i);
+          words[i >> 2] |= j << ((3 - i) % 4) * 8;
+        }
+        words[words.length] = ((asciiBitLength / maxWord) | 0);
+        words[words.length] = (asciiBitLength);
+        for (j = 0; j < words.length;) {
+          var w = words.slice(j, j += 16);
+          var oldHash = hash.slice(0);
+          for (i = 0; i < 64; i++) {
+            var w15 = w[i - 15], w2 = w[i - 2];
+            var a = hash[0], e = hash[4];
+            var temp1 = hash[7] + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ((e & hash[5]) ^ ((~e) & hash[6])) + k[i] +
+              (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
+            var temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+            hash = [(temp1 + temp2) | 0].concat(hash);
+            hash[4] = (hash[4] + temp1) | 0;
+            hash.pop();
+          }
+          for (i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+        }
+        for (i = 0; i < 8; i++) {
+          for (j = 3; j + 1; j--) {
+            var b = (hash[i] >> (j * 8)) & 255;
+            result += ((b < 16) ? "0" : "") + b.toString(16);
+          }
+        }
+        return result;
+      }
+
+      /* =======================================================================
+         2. CONSTANTES, CATÁLOGOS OFICIALES, EJEMPLOS DE TODO EL CUERPO Y GUÍAS
+         ======================================================================= */
+      const STORE_KEY = "baremo_pericial_pro_v4";
+
+      const MODULES = {
+        art549: { title: "ART / SRT — Decreto 549/2025 (Vigente 2026)", short: "Dto. 549/25", sub: "Suma aritmética con topes por segmento + Fórmula de Balthazard (Capacidad Restante) + Ponderación unificada." },
+        art659: { title: "ART / SRT — Decreto 659/1996 (Histórico)", short: "Dto. 659/96", sub: "Siniestros anteriores al 01/02/2026 (Art. 7° CCyCN) — Capacidad Restante + Ponderación clásica." },
+        civil:  { title: "Fuero Civil y Comercial — Baremo Altube–Rinaldi", short: "Altube–Rinaldi", sub: "Reparación plena Arts. 1740 y 1746 CCyCN + Daño Psíquico y Perjuicio Estético." },
+        previsional: { title: "Previsional — Decreto 478/1998 (Ley 24.241)", short: "Dto. 478/98", sub: "Evaluación de invalidez previsional (umbral 66%) + Factores complementarios (Edad, Educación, Compensador)." },
+        penal:  { title: "Fuero Penal — Arts. 89, 90 y 91 del Código Penal", short: "Arts. 89–91 CP", sub: "Calificación médico-legal de lesiones leves, graves y gravísimas según tiempo de inutilidad y secuelas." },
+        seguros:{ title: "Seguros de Vida, Accidentes Personales y Domésticos", short: "Ley 17.418", sub: "Valoración contractual según pólizas SSN, Invalidez Total y Permanente (ITP) y accidentes en hogar/Ley 26.844." },
+        discapacidad: { title: "Discapacidad / CUD — OMS CIF & AMA Guides", short: "CIF / CUD", sub: "Clasificación Internacional del Funcionamiento (OMS), Ley 22.431 y Ley 24.901." }
+      };
+
+      const SEGMENT_CAPS_549 = {
+        "Columna Cervical": 40,
+        "Columna Dorsolumbar": 60,
+        "Miembro Superior": 66,
+        "Miembro Inferior": 70,
+        "Cabeza / Rostro / Ojo": 42
+      };
+
+      const CATALOG = {
+        art549: [
+          { name: "Disminución de agudeza visual unilateral a 0.1 (ojo binocular)", zone: "Cabeza / Rostro / Ojo", pct: 42, note: "Dto. 549/25 — Tope conservación globo ocular 42%", kw: "ojo vision ceguera ocular" },
+          { name: "Fractura de huesos propios de nariz con deformidad / obstrucción", zone: "Cabeza / Rostro / Ojo", pct: 5, note: "Dto. 549/25 — Requiere TC/rinoscopía", kw: "nariz nasal rostro cara" },
+          { name: "Hipoacusia inducida por ruido (bilateral moderada, 3 audiometrías)", zone: "ORL / Voz / Audición", pct: 8, note: "Dto. 549/25 — Pérdida auditiva neurosensorial", kw: "oido hipoacusia sordera ruido" },
+          { name: "Disfonía profesional (Hiatus / nódulos / fibrolaringoscopía)", zone: "ORL / Voz / Audición", pct: 8, note: "Dto. 549/25 y Dto. 658/96", kw: "voz disfonia laringe" },
+          { name: "Cervicalgia / Cervicobraquialgia con compromiso radicular EMG + RMN", zone: "Columna Cervical", pct: 8, note: "Dto. 549/25 — Tope cervical 40%", kw: "cervical cuello cervicobraquialgia" },
+          { name: "Fractura vértebra cervical C3–C7 sin secuelas neurológicas", zone: "Columna Cervical", pct: 4, note: "Dto. 549/25 — Porcentaje fijo", kw: "fractura cervical vertebra c5" },
+          { name: "Fractura vértebra cervical C3–C7 con secuelas (acuñamiento/listesis)", zone: "Columna Cervical", pct: 8, note: "Dto. 549/25 — Requiere RX/TC", kw: "fractura cervical acuñamiento" },
+          { name: "Hernia de disco lumbar operada con secuela clínica y EMG", zone: "Columna Dorsolumbar", pct: 5, note: "Dto. 549/25 — Valor base operada 5%", kw: "hernia disco lumbar columna espalda" },
+          { name: "Lumbalgia / Lumbociatalgia con compromiso radicular EMG", zone: "Columna Dorsolumbar", pct: 10, note: "Dto. 549/25 — Tope dorsolumbar 60%", kw: "lumbalgia ciatalgia lumbar" },
+          { name: "Fractura vertebral lumbar L1 sin secuelas", zone: "Columna Dorsolumbar", pct: 8, note: "Dto. 549/25 — Porcentaje fijo", kw: "fractura lumbar l1" },
+          { name: "Fractura vertebral lumbar L1 con secuelas (acuñamiento)", zone: "Columna Dorsolumbar", pct: 16, note: "Dto. 549/25 — Requiere RX/TC", kw: "fractura lumbar aplastamiento" },
+          { name: "Fractura de húmero sin secuelas (Ejemplo Oficial Anexo Dto. 549/25)", zone: "Miembro Superior", pct: 8, note: "Dto. 549/25 — Valor fijo oficial 8%", kw: "humero brazo fractura" },
+          { name: "Lesión de manguito rotador operada con limitación moderada", zone: "Miembro Superior", pct: 10, note: "Dto. 549/25 — Goniometría hombro", kw: "hombro manguito rotador supraespinoso" },
+          { name: "Síndrome del túnel carpiano operado con secuela EMG", zone: "Miembro Superior", pct: 6, note: "Dto. 549/25 — Enfermedad profesional", kw: "tunel carpiano muñeca mano" },
+          { name: "Fractura de muñeca (radio distal) con limitación funcional", zone: "Miembro Superior", pct: 8, note: "Dto. 549/25 — Tope mano/muñeca 50%", kw: "muñeca radio distal colles" },
+          { name: "Amputación dedo pulgar a nivel interfalángica distal", zone: "Miembro Superior", pct: 6, note: "Dto. 549/25 — Porcentaje fijo", kw: "pulgar dedo mano amputacion" },
+          { name: "Amputación dedo pulgar completo (MCF)", zone: "Miembro Superior", pct: 12, note: "Dto. 549/25 — Porcentaje fijo", kw: "pulgar dedo mano amputacion" },
+          { name: "Lesión meniscal operada (meniscectomía / sutura)", zone: "Miembro Inferior", pct: 4, note: "Dto. 549/25 — Operada 4% (no operada c/secuela 8%)", kw: "rodilla menisco meniscectomia" },
+          { name: "Ruptura completa de ligamento cruzado anterior (LCA) de rodilla", zone: "Miembro Inferior", pct: 7, note: "Dto. 549/25 — Valor fijo LCA 7%", kw: "rodilla lca ligamento cruzado" },
+          { name: "Prótesis total de rodilla post-traumática", zone: "Miembro Inferior", pct: 30, note: "Dto. 549/25 — Tope rodilla 55%", kw: "rodilla protesis artroplastia" },
+          { name: "Fractura de tobillo (bimaleolar/trimaleolar) con secuelas", zone: "Miembro Inferior", pct: 6, note: "Dto. 549/25 — Tope pie/tobillo 35%", kw: "tobillo maleolo pie fractura" },
+          { name: "Fractura de calcáneo con aplastamiento subastragalino", zone: "Miembro Inferior", pct: 12, note: "Dto. 549/25 — Tope pie/tobillo 35%", kw: "pie calcaneo talon" },
+          { name: "Fractura de cadera / fémur con osteosíntesis y acortamiento", zone: "Miembro Inferior", pct: 18, note: "Dto. 549/25 — Tope MI completo 70%", kw: "cadera femur muslo" },
+          { name: "Cicatriz por quemadura Tipo B (SCT 2% miembro)", zone: "Piel / Cicatrices", pct: 6, note: "Dto. 549/25 — Regla de Wallace", kw: "piel cicatriz quemadura" },
+          { name: "Cicatriz facial por quemadura / trauma (+20% estético)", zone: "Piel / Cicatrices", pct: 2.4, note: "Dto. 549/25 — Evaluar >4 meses", kw: "cicatriz rostro cara facial" },
+          { name: "Reacción Vivencial Anormal Neurótica (RVAN) Grado II", zone: "Neurología / Psiquiatría", pct: 10, note: "Dto. 549/25 — Requiere psicodiagnóstico", kw: "psiquico rvan depresion ansiedad" },
+          { name: "Asma ocupacional / EPOC laboral moderada (VEF1 50–70%)", zone: "Cardiorrespiratorio / Visceral", pct: 20, note: "Dto. 549/25 — Espirometría con BD", kw: "pulmon asma epoc respiratorio" }
+        ],
+        art659: [
+          { name: "Lumbalgia post-traumática con alteraciones clínicas y RX", zone: "Columna Dorsolumbar", pct: 8, note: "Dto. 659/96 — Rango 5% a 10%", kw: "lumbalgia lumbar" },
+          { name: "Cervicobraquialgia post-traumática", zone: "Columna Cervical", pct: 7, note: "Dto. 659/96 — Rango 4% a 10%", kw: "cervical cuello" },
+          { name: "Hernia de disco operada o inoperable con secuelas", zone: "Columna Dorsolumbar", pct: 15, note: "Dto. 659/96 — Rango 10% a 20%", kw: "hernia disco" },
+          { name: "Limitación funcional de hombro (Abducción hasta 90°)", zone: "Miembro Superior", pct: 9, note: "Dto. 659/96 — Tabla goniométrica", kw: "hombro manguito" },
+          { name: "Meniscectomía con secuelas (hipotrofia / hidrartrosis)", zone: "Miembro Inferior", pct: 8, note: "Dto. 659/96 — Rango 6% a 10%", kw: "rodilla menisco" },
+          { name: "Inestabilidad de rodilla post-lesión LCA", zone: "Miembro Inferior", pct: 15, note: "Dto. 659/96 — Rango 10% a 20%", kw: "rodilla lca" },
+          { name: "RVAN Grado II", zone: "Neurología / Psiquiatría", pct: 10, note: "Dto. 659/96 — 10% fijo", kw: "rvan psiquico" }
+        ],
+        civil: [
+          { name: "Esguince cervical (Latigazo) con rectificación y limitación", zone: "Columna Cervical", pct: 6, note: "Altube–Rinaldi — 4% a 8%", kw: "latigazo cervical transito" },
+          { name: "Lumbociatalgia post-traumática con EMG positivo", zone: "Columna Dorsolumbar", pct: 12, note: "Altube–Rinaldi — 10% a 15%", kw: "lumbar ciatalgia" },
+          { name: "Fractura de clavícula consolidada con resalto y limitación", zone: "Miembro Superior", pct: 8, note: "Altube–Rinaldi — 6% a 10%", kw: "clavicula hombro" },
+          { name: "Fractura de platillo tibial / rótula con limitación flexión", zone: "Miembro Inferior", pct: 15, note: "Altube–Rinaldi — 12% a 20%", kw: "rodilla tibia rotula" },
+          { name: "Fractura de fémur con material de osteosíntesis", zone: "Miembro Inferior", pct: 18, note: "Altube–Rinaldi — 15% a 25%", kw: "femur pierna" },
+          { name: "Fractura de tobillo / pie con limitación en terreno irregular", zone: "Miembro Inferior", pct: 10, note: "Altube–Rinaldi — 8% a 14%", kw: "tobillo pie" },
+          { name: "Cicatriz visible en rostro (perjuicio estético moderado)", zone: "Piel / Cicatrices", pct: 8, note: "Altube–Rinaldi — Valorar edad", kw: "cicatriz rostro" }
+        ],
+        previsional: [
+          { name: "Cardiopatía isquémica / Insuficiencia cardíaca CF III (NYHA)", zone: "Cardiorrespiratorio / Visceral", pct: 55, note: "Dto. 478/98 — Ecocardiograma", kw: "corazon cardiopatia" },
+          { name: "EPOC Estadio III–IV (VEF1 <50% con hipoxemia)", zone: "Cardiorrespiratorio / Visceral", pct: 50, note: "Dto. 478/98 — Espirometría", kw: "epoc pulmon" },
+          { name: "Espondiloartrosis lumbar severa con canal estrecho", zone: "Columna Dorsolumbar", pct: 25, note: "Dto. 478/98 — RMN + EMG", kw: "lumbar artrosis" },
+          { name: "Diabetes Mellitus con complicaciones micro/macrovasculares", zone: "Cardiorrespiratorio / Visceral", pct: 30, note: "Dto. 478/98", kw: "diabetes" }
+        ],
+        penal: [
+          { name: "Equimosis / traumatismo leve sin fractura (inutilidad ≤30 días)", zone: "Piel / Cicatrices", pct: 0, note: "Art. 89 CP — Lesión leve", kw: "leve golpe" },
+          { name: "Fractura ósea con inmovilización >30 días", zone: "Miembro Superior", pct: 0, note: "Art. 90 CP — Lesión grave (>1 mes)", kw: "fractura grave" },
+          { name: "Herida facial con deformación permanente del rostro", zone: "Piel / Cicatrices", pct: 0, note: "Art. 90 CP — Lesión grave", kw: "rostro cicatriz" },
+          { name: "Pérdida anatómica o funcional de miembro, órgano o sentido", zone: "Neurología / Psiquiatría", pct: 0, note: "Art. 91 CP — Lesión gravísima", kw: "gravisima perdida" }
+        ],
+        seguros: [
+          { name: "Pérdida total miembro superior hábil (Póliza AP)", zone: "Miembro Superior", pct: 60, note: "Baremo estándar pólizas AP — SSN", kw: "brazo mano" },
+          { name: "Pérdida total miembro inferior por encima de rodilla (AP)", zone: "Miembro Inferior", pct: 50, note: "Baremo estándar pólizas AP — SSN", kw: "pierna" },
+          { name: "Fractura consolidada con limitación moderada (Accidente doméstico)", zone: "Miembro Inferior", pct: 12, note: "Póliza AP / Hogar — Ley 17.418", kw: "domestico caida fractura" },
+          { name: "Invalidez Total y Permanente (ITP ≥66% / 80%)", zone: "Cardiorrespiratorio / Visceral", pct: 70, note: "Seguro de Vida — Ley 17.418", kw: "vida itp" }
+        ],
+        discapacidad: [
+          { name: "Deficiencia motora severa de miembro inferior con marcha asistida", zone: "Miembro Inferior", pct: 45, note: "CIF OMS b730/d450 — Ley 22.431", kw: "motora pierna" },
+          { name: "Deficiencia visual severa bilateral (ceguera legal)", zone: "Cabeza / Rostro / Ojo", pct: 70, note: "CIF OMS b210 — CUD", kw: "visual ojo" },
+          { name: "Secuela ACV con hemiparesia", zone: "Neurología / Psiquiatría", pct: 65, note: "CIF OMS b7302 — Ley 24.901", kw: "acv hemiparesia" }
+        ]
+      };
+
+      const BODY_EXAMPLES = {
+        oficial_549: {
+          mod: "art549", caratula: "Ejemplo Oficial Anexo Decreto 549/2025 — SRT (Húmero 8% → 9.12%)",
+          nombre: "Fernández, Lucas Matías", dni: "43.210.455", edad: 22, tarea: "Operario de producción", entidad: "ART S.A.", preex: 0, act549: "10",
+          relato: "Ejemplo oficial reproducido del Anexo del Decreto PEN 549/2025: Trabajador de 22 años con fractura de húmero consolidada sin secuelas funcionales adicionales (8% fijo). Dificultad intermedia (10%) + Factor edad 21–35 años (4%) = 14% aplicado sobre 8% (+1.12%) → Incapacidad final exacta: 9.12%.",
+          exFisico: "Brazo derecho: eje anatómico conservado, consolidación completa en RX, movilidad de hombro y codo conservada.",
+          sequelas: [{ id: "ex_of1", name: "Fractura de húmero sin secuelas (Ejemplo Oficial Anexo Dto. 549/25)", zone: "Miembro Superior", pct: 8, note: "Dto. 549/25 — Valor fijo oficial 8%" }]
+        },
+        cabeza_ojo: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Cabeza, Ojo y ORL (Tope Ojo 42% + Balthazard)",
+          nombre: "Sosa, Ricardo Daniel", dni: "27.884.102", edad: 44, tarea: "Soldador / Metalúrgico", entidad: "Galeno ART", preex: 0, act549: "20",
+          relato: "Traumatismo ocular penetrante por proyección de partícula metálica con agudeza visual 0.1 unilateral (globo conservado, tope 42%) e hipoacusia laboral bilateral acreditada en 3 audiometrías.",
+          exFisico: "AV ojo derecho 0.1 con corrección. Audiometría: caída bilateral en 4000 Hz.",
+          sequelas: [
+            { id: "ex_oj1", name: "Disminución de agudeza visual unilateral a 0.1 (ojo binocular)", zone: "Cabeza / Rostro / Ojo", pct: 42, note: "Dto. 549/25 — Tope globo ocular 42%" },
+            { id: "ex_oj2", name: "Hipoacusia inducida por ruido (bilateral moderada, 3 audiometrías)", zone: "ORL / Voz / Audición", pct: 8, note: "Dto. 549/25 — Capacidad Restante" }
+          ]
+        },
+        col_cervical: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Columna Cervical (Suma Segmentaria Tope 40%)",
+          nombre: "Romero, Valeria Inés", dni: "32.118.540", edad: 37, tarea: "Enfermera de internación", entidad: "Provincia ART", preex: 0, act549: "10",
+          relato: "Traumatismo cervical con protrusión C5–C6 radicular (EMG+) y fractura estable de C5.",
+          exFisico: "Contractura paravertebral cervical, Spurling positivo derecho, flexión cervical limitada a 20°.",
+          sequelas: [
+            { id: "ex_cc1", name: "Cervicalgia / Cervicobraquialgia con compromiso radicular EMG + RMN", zone: "Columna Cervical", pct: 8, note: "Dto. 549/25" },
+            { id: "ex_cc2", name: "Fractura vértebra cervical C3–C7 sin secuelas neurológicas", zone: "Columna Cervical", pct: 4, note: "Dto. 549/25" }
+          ]
+        },
+        col_lumbar: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Columna Dorsolumbar + Preexistencia 10%",
+          nombre: "Gutiérrez, Sergio Omar", dni: "24.990.312", edad: 48, tarea: "Chofer de carga pesada", entidad: "Prevención ART", preex: 10, act549: "20",
+          relato: "Caída desde camión con fractura L1 con acuñamiento y hernia L5–S1 operada. Preexistencia documentada previa del 10% (Capacidad Total Restante previa 90%).",
+          exFisico: "Cicatriz lumbar media 7 cm, Lasègue positivo a 45° izquierdo, flexión dorsolumbar 55°.",
+          sequelas: [
+            { id: "ex_cl1", name: "Fractura vertebral lumbar L1 con secuelas (acuñamiento)", zone: "Columna Dorsolumbar", pct: 16, note: "Dto. 549/25" },
+            { id: "ex_cl2", name: "Hernia de disco lumbar operada con secuela clínica y EMG", zone: "Columna Dorsolumbar", pct: 5, note: "Dto. 549/25" }
+          ]
+        },
+        ms_completo: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Miembro Superior (Hombro + Muñeca + Pulgar)",
+          nombre: "Vargas, José Luis", dni: "30.445.819", edad: 40, tarea: "Carpintero", entidad: "Asociart ART", preex: 0, act549: "20",
+          relato: "Accidente laboral en miembro superior derecho hábil: manguito rotador operado, fractura de radio distal y amputación IFD pulgar.",
+          exFisico: "Hombro derecho abducción 100°; muñeca flexión 40°; muñón IFD pulgar cicatrizado.",
+          sequelas: [
+            { id: "ex_ms1", name: "Lesión de manguito rotador operada con limitación moderada", zone: "Miembro Superior", pct: 10, note: "Dto. 549/25" },
+            { id: "ex_ms2", name: "Fractura de muñeca (radio distal) con limitación funcional", zone: "Miembro Superior", pct: 8, note: "Dto. 549/25" },
+            { id: "ex_ms3", name: "Amputación dedo pulgar a nivel interfalángica distal", zone: "Miembro Superior", pct: 6, note: "Dto. 549/25" }
+          ]
+        },
+        mi_completo: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Miembro Inferior (LCA + Menisco + Tobillo)",
+          nombre: "Paredes, Cristian Javier", dni: "34.772.901", edad: 33, tarea: "Repartidor en motocicleta", entidad: "La Segunda ART", preex: 0, act549: "10",
+          relato: "Accidente in itinere con ruptura LCA, meniscectomía interna y fractura bimaleolar de tobillo izquierdo.",
+          exFisico: "Rodilla izquierda: Lachman ++, flexión 115°. Tobillo izquierdo: flexión dorsal 10°.",
+          sequelas: [
+            { id: "ex_mi1", name: "Ruptura completa de ligamento cruzado anterior (LCA) de rodilla", zone: "Miembro Inferior", pct: 7, note: "Dto. 549/25" },
+            { id: "ex_mi2", name: "Fractura de tobillo (bimaleolar/trimaleolar) con secuelas", zone: "Miembro Inferior", pct: 6, note: "Dto. 549/25" },
+            { id: "ex_mi3", name: "Lesión meniscal operada (meniscectomía / sutura)", zone: "Miembro Inferior", pct: 4, note: "Dto. 549/25" }
+          ]
+        },
+        piel_psico: {
+          mod: "art549", caratula: "Expte. SRT 2026 — Quemadura + Cicatriz Facial + RVAN II",
+          nombre: "Molina, Andrea Celeste", dni: "36.220.784", edad: 31, tarea: "Auxiliar de cocina", entidad: "Experta ART", preex: 0, act549: "10",
+          relato: "Quemadura térmica con aceite caliente en antebrazo (2% SCT Tipo B) y rostro, con cuadro ansioso-depresivo reactivo acreditado.",
+          exFisico: "Cicatriz hipertrófica en antebrazo de 12x6 cm y cicatriz facial de 4 cm.",
+          sequelas: [
+            { id: "ex_pp1", name: "Reacción Vivencial Anormal Neurótica (RVAN) Grado II", zone: "Neurología / Psiquiatría", pct: 10, note: "Dto. 549/25" },
+            { id: "ex_pp2", name: "Cicatriz por quemadura Tipo B (SCT 2% miembro)", zone: "Piel / Cicatrices", pct: 6, note: "Dto. 549/25" },
+            { id: "ex_pp3", name: "Cicatriz facial por quemadura / trauma (+20% estético)", zone: "Piel / Cicatrices", pct: 2.4, note: "Dto. 549/25" }
+          ]
+        },
+        civil_transito: {
+          mod: "civil", caratula: "Poder Judicial Salta — Civil y Comercial — Daños y Perjuicios (Tránsito)",
+          nombre: "Acosta, Martín Ezequiel", dni: "35.910.440", edad: 34, tarea: "Comerciante", entidad: "Aseguradora Civil S.A.", preex: 0,
+          relato: "Colisión vehicular con esguince cervical, fractura de clavícula izquierda y platillo tibial derecho con osteosíntesis.",
+          exFisico: "Rectificación cervical dolorosa, resalto clavicular, rodilla derecha flexión 110°.",
+          sequelas: [
+            { id: "ex_cv1", name: "Fractura de platillo tibial / rótula con limitación flexión", zone: "Miembro Inferior", pct: 15, note: "Altube–Rinaldi" },
+            { id: "ex_cv2", name: "Fractura de clavícula consolidada con resalto y limitación", zone: "Miembro Superior", pct: 8, note: "Altube–Rinaldi" },
+            { id: "ex_cv3", name: "Esguince cervical (Latigazo) con rectificación y limitación", zone: "Columna Cervical", pct: 6, note: "Altube–Rinaldi" }
+          ], civPsico: 8, civEstetico: 4
+        },
+        previsional_cardio: {
+          mod: "previsional", caratula: "Junta Médica Previsional — Retiro por Invalidez (Dto. 478/98)",
+          nombre: "Navarro, Héctor Alfredo", dni: "14.552.890", edad: 58, tarea: "Albañil / Peón rural", entidad: "ANSES / IPS Salta", preex: 0,
+          relato: "Cardiopatía isquémica crónica CF III (FEy 35%) y espondiloartrosis lumbar severa con canal estrecho. Primaria incompleta.",
+          exFisico: "Disnea CF III, edemas maleolares leves, marcha claudicante.",
+          sequelas: [
+            { id: "ex_pr1", name: "Cardiopatía isquémica / Insuficiencia cardíaca CF III (NYHA)", zone: "Cardiorrespiratorio / Visceral", pct: 55, note: "Dto. 478/98" },
+            { id: "ex_pr2", name: "Espondiloartrosis lumbar severa con canal estrecho", zone: "Columna Dorsolumbar", pct: 25, note: "Dto. 478/98" }
+          ], prevEdad: "10", prevEdu: "7.5", prevComp: 5
+        },
+        seguros_domestico: {
+          mod: "seguros", caratula: "Póliza Accidentes Personales / Hogar — Siniestro N° 2026-4410",
+          nombre: "Ríos, Silvia Beatriz", dni: "22.340.115", edad: 52, tarea: "Personal doméstico / Hogar", entidad: "Seguros Generales S.A.", preex: 0,
+          relato: "Caída doméstica en escalera con fractura de tobillo consolidada con limitación funcional moderada.",
+          exFisico: "Tobillo derecho con engrosamiento maleolar y dorsiflexión limitada a 10°.",
+          sequelas: [{ id: "ex_sg1", name: "Fractura consolidada con limitación moderada (Accidente doméstico)", zone: "Miembro Inferior", pct: 12, note: "Ley 17.418" }]
+        }
+      };
+
+      const GONIO_GUIDES = [
+        { id: "hombro_abd", name: "Hombro — Abducción", normal: 150, axis: "beta", maxPct: 12, zone: "Miembro Superior",
+          pos: "Paciente de pie o sentado, brazo pegado al tronco.",
+          phone: "Apoyar el borde largo del celular en la cara lateral del brazo (húmero), tocar 'Fijar 0°' y elevar lateralmente.",
+          photo: "1° Línea vertical del tronco → 2° Acromion (fulcro) → 3° Epicóndilo lateral del húmero." },
+        { id: "hombro_flex", name: "Hombro — Elevación Anterior (Flexión)", normal: 150, axis: "beta", maxPct: 12, zone: "Miembro Superior",
+          pos: "Paciente de pie en vista lateral.",
+          phone: "Apoyar el celular en la cara anterior/lateral del brazo en 0°, fijar Tara y elevar hacia adelante.",
+          photo: "1° Línea medioaxilar del tronco → 2° Cabeza humeral/acromion → 3° Epicóndilo lateral." },
+        { id: "codo_flex", name: "Codo — Flexión", normal: 150, axis: "beta", maxPct: 10, zone: "Miembro Superior",
+          pos: "Paciente con brazo extendido (0°).",
+          phone: "Apoyar el celular sobre el antebrazo (borde radial), fijar 0° en extensión completa y flexionar el codo.",
+          photo: "1° Acromion → 2° Epicóndilo lateral del codo → 3° Apófisis estiloides radial." },
+        { id: "muneca_flex", name: "Muñeca — Flexión Palmar", normal: 60, axis: "beta", maxPct: 6, zone: "Miembro Superior",
+          pos: "Antebrazo apoyado en mesa, mano libre en posición neutra.",
+          phone: "Apoyar el celular en el dorso de la mano, fijar 0° y flexionar hacia palmar.",
+          photo: "1° Borde radial antebrazo → 2° Estiloides radial/cubital → 3° 2°/5° metacarpiano." },
+        { id: "cervical_flex", name: "Columna Cervical — Flexión", normal: 30, axis: "beta", maxPct: 6, zone: "Columna Cervical",
+          pos: "Paciente sentado mirando al frente.",
+          phone: "Apoyar el celular suavemente en la región parietal/sien en posición neutra, fijar 0° y llevar mentón al pecho.",
+          photo: "1° Vertical sobre hombro → 2° Conducto auditivo externo → 3° Base nasal/mentón." },
+        { id: "lumbar_flex", name: "Columna Dorsolumbar — Flexión", normal: 90, axis: "beta", maxPct: 10, zone: "Columna Dorsolumbar",
+          pos: "Paciente de pie con rodillas extendidas.",
+          phone: "Apoyar el celular plano sobre el sacro/región lumbar (T12-L1), fijar 0° y flexionar el tronco hacia adelante.",
+          photo: "1° Vertical desde cadera → 2° Trocánter mayor → 3° Línea axilar media." },
+        { id: "cadera_flex", name: "Cadera — Flexión", normal: 100, axis: "beta", maxPct: 12, zone: "Miembro Inferior",
+          pos: "Paciente en decúbito supino (acostado boca arriba).",
+          phone: "Apoyar el celular en la cara anterior del muslo en extensión, fijar 0° y flexionar cadera con rodilla doblada.",
+          photo: "1° Línea media del tronco → 2° Trocánter mayor → 3° Cóndilo femoral lateral." },
+        { id: "rodilla_flex", name: "Rodilla — Flexión", normal: 150, axis: "beta", maxPct: 15, zone: "Miembro Inferior",
+          pos: "Paciente en decúbito prono o supino, pierna extendida.",
+          phone: "Apoyar el celular en la cresta tibial (pierna) en extensión completa (0°), fijar Tara y flexionar la rodilla.",
+          photo: "1° Trocánter mayor → 2° Cóndilo femoral lateral → 3° Maléolo peroneo." },
+        { id: "tobillo_dorsi", name: "Tobillo — Flexión Dorsal", normal: 20, axis: "beta", maxPct: 6, zone: "Miembro Inferior",
+          pos: "Paciente sentado con pie a 90° respecto a la pierna.",
+          phone: "Apoyar el celular en el borde lateral o planta del pie a 90°, fijar 0° y llevar la punta del pie hacia arriba.",
+          photo: "1° Cabeza del peroné → 2° Maléolo lateral → 3° Cabeza del 5° metatarsiano." }
+      ];
+
+      const LEGAL_SOURCES = [
+        { tag: "NACIONAL / SRT 2026", title: "Decreto PEN 549/2025 y Resolución SRT 5/2026 — Nueva Tabla de Evaluación de Incapacidades Laborales",
+          text: "Vigente desde el 01/02/2026. Reemplaza rangos amplios por porcentajes fijos, establece topes segmentarios osteoarticulares (Columna Cervical 40%, Dorsolumbar 60%, Miembro Superior 66%, Miembro Inferior 70%, Ojo 42%), suma aritmética dentro del mismo segmento, Capacidad Restante (Balthazard) entre segmentos distintos y factores de ponderación unificados (Actividad 5/10/20% + Edad 2 a 5% aplicados proporcionalmente)." },
+        { tag: "NACIONAL / SRT", title: "Decreto PEN 659/1996 y Ley 24.557 (LRT) / Ley 27.348",
+          text: "Aplicable a siniestros y primeras manifestaciones invalidantes anteriores a la entrada en vigencia del Decreto 549/2025 (Art. 7° CCyCN — irretroactividad de la ley). Obligatoriedad del Baremo Oficial en instancias administrativas (Comisiones Médicas) y judiciales." },
+        { tag: "CSJN / FALLOS", title: "CSJN 'Ledesma, Diego Marcelo c/ Asociart ART' (2019) y 'Seva, Franco Gabriel c/ Asociart ART' (2021)",
+          text: "La Corte Suprema ratificó el carácter vinculante y obligatorio de la Tabla de Evaluación de Incapacidades de la LRT (Art. 9° Ley 26.773) para garantizar trato igualitario y seguridad jurídica en reclamos sistémicos." },
+        { tag: "FUERO CIVIL", title: "Código Civil y Comercial de la Nación (Arts. 1740 y 1746) — Baremo Altube–Rinaldi — Fallos CSJN 'Aquino', 'Ontiveros' y 'Grippo'",
+          text: "En acciones civiles/extra-sistémicas rige el principio de reparación plena e integral. El Baremo General para el Fuero Civil de Altube–Rinaldi se utiliza como referencia técnica orientativa junto al análisis funcional, estético y psíquico." },
+        { tag: "PROVINCIA DE SALTA", title: "Legislación Provincial de Salta (Ley 8086 adhesión 27.348 • CPL Ley 5298 • CPCC Ley 5233 • CPP Ley 7690 • IPS Salta)",
+          text: "En jurisdicción de la Provincia de Salta, las pericias médicas judiciales deben fundarse científicamente, contestar puntos de pericia y respetar las garantías procesales locales, así como las normas del Colegio de Médicos de Salta y la Comisión Médica N° 23 (Salta Capital)." },
+        { tag: "PREVISIONAL / SEGUROS", title: "Decreto 478/1998 (Ley 24.241) • Ley 17.418 de Seguros • Ley 26.844 (Casas Particulares)",
+          text: "El Baremo Previsional exige incapacidad ≥66% para Retiro por Invalidez aplicando factores complementarios. En Seguros de Vida, Accidentes Personales y Accidentes Domésticos rige la Ley 17.418 y las condiciones de póliza aprobadas por la SSN." },
+        { tag: "DERECHOS Y PRIVACIDAD", title: "Ley Nacional 26.529 (Derechos del Paciente) y Ley 25.326 (Protección de Datos Personales)",
+          text: "El presente informe médico-legal constituye documento confidencial amparado por secreto profesional (Art. 156 CP) y Ley 25.326 de datos sensibles de salud, emitido bajo responsabilidad técnica del médico firmante." },
+        { tag: "ESTÁNDARES MUNDIALES", title: "CIF (OMS) • AMA Guides to the Evaluation of Permanent Impairment (6ª Ed.) • Ley 35/2015 (Baremo España)",
+          text: "Referencias internacionales complementarias para valoración funcional global, discapacidad (Ley 22.431 / CUD) y fundamentación pericial comparada." }
+      ];
+
+      /* =======================================================================
+         3. ESTADO GLOBAL Y PERSISTENCIA LOCAL + GOOGLE APPS SCRIPT
+         ======================================================================= */
+      let db = {
+        users: [{ username: "admin", hash: sha256Sync("salta4404"), name: "Dr. Claudio Marcelo Navarrete", role: "Administrador", active: true }],
+        profile: {
+          nombre: "Dr. Claudio Marcelo Navarrete",
+          esp: "Médico Especialista en Medicina del Trabajo — Perito Médico Laboral",
+          mat: "MP 4404 (Colegio de Médicos de Salta)",
+          inst: "Óptima Salud — Medicina Laboral y Pericial",
+          dom: "Salta Capital, Provincia de Salta, República Argentina",
+          contacto: "Salta Capital, Argentina"
+        },
+        gasUrl: "",
+        cases: []
+      };
+
+      let currentUser = null;
+      let failedAttempts = 0;
+      let lockoutUntil = 0;
+
+      let state = {
+        module: "art549",
+        evalMode: "guided",
+        sequelas: [],
+        gonioRecords: [],
+        mediaItems: [],
+        extraClauses: [],
+        gps: "",
+        calc: { base: 0, pond: 0, cr: 100, total: 0, steps: [] }
+      };
+
+      // Variables de sensores y cámara
+      let rawSensor = { alpha: 0, beta: 0, gamma: 0 };
+      let smoothSensor = { alpha: 0, beta: 0, gamma: 0 };
+      let tareOffset = 0;
+      let liveGonioAngle = 0;
+      let sensorActive = false;
+      let camStream = null;
+      let camGonioOn = false;
+      let mediaRecorder = null;
+      let recordedChunks = [];
+
+      function loadDB() {
+        try {
+          const raw = localStorage.getItem(STORE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.users) && parsed.users.length) {
+              db = Object.assign(db, parsed);
+            }
+          }
+        } catch (e) {}
+      }
+
+      function saveDB() {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) {}
+      }
+
+      /* =======================================================================
+         4. INICIALIZACIÓN Y LOGIN ANTIHACKEO
+         ======================================================================= */
+      window.addEventListener("DOMContentLoaded", function () {
+        loadDB();
+        updateNetworkStatus();
+        window.addEventListener("online", updateNetworkStatus);
+        window.addEventListener("offline", updateNetworkStatus);
+
+        document.getElementById("login-form").addEventListener("submit", handleLogin);
+        document.getElementById("change-pass-form").addEventListener("submit", handleChangePass);
+        document.getElementById("create-user-form").addEventListener("submit", handleCreateUser);
+
+        document.querySelectorAll(".sync-f").forEach(function (el) {
+          el.addEventListener("input", recalculateAll);
+          el.addEventListener("change", recalculateAll);
+        });
+
+        populateGonioSelect();
+        renderLegalLibrary();
+        loadProfileToUI();
+        selectModule("art549");
+        renderCasesTable();
+        renderUsersList();
+      });
+
+      function updateNetworkStatus() {
+        const on = navigator.onLine;
+        const txt = on ? "Online (WiFi/Datos)" : "Modo Offline (Sin WiFi)";
+        ["login-net-dot", "hdr-net-dot"].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (el) el.className = "dot" + (on ? "" : " offline");
+        });
+        const lt = document.getElementById("login-net-txt");
+        if (lt) lt.textContent = on ? "Conectado • Listo con WiFi y sin WiFi" : "Sin WiFi • Funcionando 100% Offline";
+        const ht = document.getElementById("hdr-net-txt");
+        if (ht) ht.textContent = txt;
+      }
+
+      function handleLogin(e) {
+        e.preventDefault();
+        const err = document.getElementById("login-error");
+        err.classList.add("hidden");
+
+        if (Date.now() < lockoutUntil) {
+          const secs = Math.ceil((lockoutUntil - Date.now()) / 1000);
+          err.textContent = "🔒 Demasiados intentos fallidos. Esperá " + secs + " segundos.";
+          err.classList.remove("hidden");
+          return;
+        }
+
+        const uIn = document.getElementById("login-user").value.trim().toLowerCase();
+        const pIn = document.getElementById("login-pass").value;
+        const hashIn = sha256Sync(pIn);
+
+        const found = db.users.find(function (u) { return u.username.toLowerCase() === uIn; });
+        if (!found || found.hash !== hashIn) {
+          failedAttempts++;
+          if (failedAttempts >= 5) {
+            lockoutUntil = Date.now() + 60000;
+            failedAttempts = 0;
+            err.textContent = "🔒 Bloqueo antihackeo activado por 60 segundos (5 intentos fallidos).";
+          } else {
+            err.textContent = "Usuario o contraseña incorrectos (intento " + failedAttempts + "/5).";
+          }
+          err.classList.remove("hidden");
+          return;
+        }
+        if (!found.active) {
+          err.textContent = "Este usuario está desactivado por el administrador.";
+          err.classList.remove("hidden");
+          return;
+        }
+
+        failedAttempts = 0;
+        currentUser = found;
+        document.getElementById("login-pass").value = "";
+        document.getElementById("login-screen").classList.add("hidden");
+        document.getElementById("app-shell").classList.remove("hidden");
+        document.getElementById("admin-users-section").classList.toggle("hidden", currentUser.role !== "Administrador");
+        recalculateAll();
+        rebuildReport(false);
+        showToast("Bienvenido, " + currentUser.name, "success");
+      }
+
+      window.logout = function () {
+        currentUser = null;
+        stopCamera();
+        document.getElementById("app-shell").classList.add("hidden");
+        document.getElementById("login-screen").classList.remove("hidden");
+        showToast("Sesión cerrada con seguridad.", "warn");
+      };
+
+      window.togglePass = function (id, btn) {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.type = inp.type === "password" ? "text" : "password";
+        if (btn) btn.textContent = inp.type === "password" ? "👁️" : "🙈";
+      };
+
+      /* =======================================================================
+         5. MÓDULOS, MODO GUIADO VS LIBRE, EJEMPLOS Y MOTOR DE CÁLCULO
+         ======================================================================= */
+      window.switchTab = function (tabId, btn) {
+        document.querySelectorAll(".tab-panel").forEach(function (p) { p.classList.remove("active"); });
+        document.querySelectorAll(".tab-btn").forEach(function (b) { b.classList.remove("active"); });
+        const panel = document.getElementById(tabId);
+        if (panel) panel.classList.add("active");
+        const targetBtn = btn || document.querySelector(".tab-btn[data-tab='" + tabId + "']");
+        if (targetBtn) targetBtn.classList.add("active");
+        if (tabId === "tab-informe") rebuildReport(false);
+        if (tabId === "tab-expedientes") renderCasesTable();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+
+      window.selectModule = function (modKey) {
+        state.module = modKey;
+        document.querySelectorAll(".mod-btn").forEach(function (b) { b.classList.remove("active"); });
+        const btn = document.getElementById("mod-" + modKey);
+        if (btn) btn.classList.add("active");
+
+        const info = MODULES[modKey] || MODULES.art549;
+        document.getElementById("sum-mod-title").textContent = info.title;
+        document.getElementById("sum-mod-sub").textContent = info.sub;
+
+        ["art549", "art659", "civil", "previsional", "penal", "seguros", "discapacidad"].forEach(function (k) {
+          const el = document.getElementById("pond-" + k);
+          if (el) el.classList.toggle("hidden", k !== modKey);
+        });
+
+        // Actualizar catálogo
+        const sel = document.getElementById("cat_select");
+        const items = CATALOG[modKey] || [];
+        sel.innerHTML = items.map(function (it, idx) {
+          return '<option value="' + idx + '">' + esc(it.name) + ' [' + it.pct + '% — ' + esc(it.zone) + ']</option>';
+        }).join("");
+
+        // Sincronizar plantilla de informe recomendada
+        const tpl = document.getElementById("report_template");
+        if (tpl) {
+          if (modKey === "art549" || modKey === "art659") tpl.value = "srt";
+          else if (modKey === "civil" || modKey === "penal") tpl.value = "judicial";
+          else if (modKey === "seguros") tpl.value = "seguros";
+          else tpl.value = "previsional";
+        }
+
+        runDiagAssistant();
+        recalculateAll();
+      };
+
+      window.setEvalMode = function (mode) {
+        state.evalMode = mode;
+        document.getElementById("mode-btn-guided").classList.toggle("active", mode === "guided");
+        document.getElementById("mode-btn-free").classList.toggle("active", mode === "free");
+        document.getElementById("diag-assist-panel").classList.toggle("hidden", mode !== "guided");
+        showToast(mode === "guided" ? "Modo Guiado ART activado." : "Modo Evaluación Libre activado.", "success");
+      };
+
+      window.runDiagAssistant = function () {
+        const q = (document.getElementById("diag_cert_input").value || "").toLowerCase().trim();
+        const box = document.getElementById("diag-sugg-container");
+        if (!q || q.length < 3) {
+          box.innerHTML = '<span style="font-size:0.76rem;color:var(--slate-600);">Escribí al menos 3 letras del diagnóstico certificado (ej: "lca", "hernia", "humero", "tobillo", "ojo", "tunel")...</span>';
+          return;
+        }
+        const words = q.split(/\s+/).filter(function (w) { return w.length >= 3; });
+        const list = CATALOG[state.module] || CATALOG.art549;
+        const matches = list.filter(function (it) {
+          const hay = (it.name + " " + it.zone + " " + (it.kw || "") + " " + it.note).toLowerCase();
+          return words.some(function (w) { return hay.includes(w); });
+        }).slice(0, 6);
+
+        if (!matches.length) {
+          box.innerHTML = '<span style="font-size:0.76rem;color:var(--amber-700);">Sin coincidencia exacta en este módulo. Podés cargarla manualmente abajo o cambiar de módulo.</span>';
+          return;
+        }
+        box.innerHTML = matches.map(function (m) {
+          const idx = list.indexOf(m);
+          return '<button type="button" class="diag-sugg-chip" onclick="applyDiagSuggestion(' + idx + ')">➕ ' + esc(m.name) + ' <strong style="color:var(--navy-800);">[' + m.pct + '%]</strong></button>';
+        }).join("");
+      };
+
+      window.applyDiagSuggestion = function (idx) {
+        const it = (CATALOG[state.module] || [])[idx];
+        if (!it) return;
+        state.sequelas.push({ id: "sq_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), name: it.name, zone: it.zone, note: "Guiado por diagnóstico — " + it.note, pct: it.pct });
+        recalculateAll();
+        showToast("Secuela agregada: " + it.name + " (" + it.pct + "%)", "success");
+      };
+
+      window.applyAutoPonderacionFromDiag = function () {
+        const val = document.getElementById("diag_reub_hint").value;
+        if (!val) return;
+        if (state.module === "art549") {
+          document.getElementById("p549_act").value = val;
+          document.getElementById("p549_edad").value = "auto";
+        } else if (state.module === "art659") {
+          document.getElementById("p659_act").value = val === "5" ? "10" : val === "10" ? "15" : "20";
+          document.getElementById("p659_reub").value = val === "20" ? "10" : "0";
+        }
+        recalculateAll();
+        showToast("Factores de ponderación ajustados automáticamente.", "success");
+      };
+
+      window.addFromCatalog = function () {
+        const idx = parseInt(document.getElementById("cat_select").value, 10);
+        const it = (CATALOG[state.module] || [])[idx];
+        if (!it) return;
+        state.sequelas.push({ id: "sq_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), name: it.name, zone: it.zone, note: it.note, pct: it.pct });
+        recalculateAll();
+      };
+
+      window.addCustomSequela = function () {
+        const name = document.getElementById("sec_custom_name").value.trim();
+        const zone = document.getElementById("sec_custom_zone").value;
+        const pct = parseFloat(document.getElementById("sec_custom_pct").value);
+        if (!name || isNaN(pct) || pct < 0 || pct > 100) {
+          showToast("Ingresá nombre de secuela y porcentaje válido (0–100).", "warn");
+          return;
+        }
+        state.sequelas.push({ id: "sq_" + Date.now(), name: name, zone: zone, note: "Carga manual / pericial", pct: pct });
+        document.getElementById("sec_custom_name").value = "";
+        document.getElementById("sec_custom_pct").value = "";
+        recalculateAll();
+      };
+
+      window.removeSequela = function (id) {
+        state.sequelas = state.sequelas.filter(function (s) { return s.id !== id; });
+        recalculateAll();
+      };
+
+      window.loadBodyExample = function (key) {
+        if (!key || !BODY_EXAMPLES[key]) return;
+        const ex = BODY_EXAMPLES[key];
+        selectModule(ex.mod);
+        document.getElementById("exp_caratula").value = ex.caratula;
+        document.getElementById("exp_fecha_sin").value = "2026-04-10";
+        document.getElementById("pac_nombre").value = ex.nombre;
+        document.getElementById("pac_dni").value = ex.dni;
+        document.getElementById("pac_edad").value = String(ex.edad);
+        document.getElementById("pac_tarea").value = ex.tarea;
+        document.getElementById("pac_entidad").value = ex.entidad;
+        document.getElementById("pac_preex").value = String(ex.preex || 0);
+        document.getElementById("pac_relato").value = ex.relato;
+        document.getElementById("ex_fisico").value = ex.exFisico;
+
+        if (ex.mod === "art549") {
+          document.getElementById("p549_act").value = ex.act549 || "10";
+          document.getElementById("p549_edad").value = "auto";
+        } else if (ex.mod === "civil") {
+          document.getElementById("civ_psico").value = String(ex.civPsico || 0);
+          document.getElementById("civ_estetico").value = String(ex.civEstetico || 0);
+        } else if (ex.mod === "previsional") {
+          document.getElementById("prev_edad").value = ex.prevEdad || "10";
+          document.getElementById("prev_edu").value = ex.prevEdu || "5";
+          document.getElementById("prev_comp").value = String(ex.prevComp || 0);
+        }
+
+        state.sequelas = ex.sequelas.map(function (s) { return Object.assign({}, s); });
+        recalculateAll();
+        rebuildReport(false);
+        document.getElementById("demo_body_select").selectedIndex = 0;
+        showToast("Ejemplo cargado: " + ex.caratula, "success");
+      };
+
+      function recalculateAll() {
+        const edad = parseInt(document.getElementById("pac_edad").value, 10) || 40;
+        const preex = Math.max(0, Math.min(99, parseFloat(document.getElementById("pac_preex").value) || 0));
+        const capRestantePreex = 100 - preex;
+        const steps = [];
+
+        const sorted = state.sequelas.slice().sort(function (a, b) { return b.pct - a.pct; });
+        let baseSum = 0;
+        const effMap = {};
+        const tbody = document.getElementById("sequelas-tbody");
+
+        if (!sorted.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--slate-500);padding:16px;">No hay secuelas cargadas. Cargá un ejemplo anatómico arriba, usá el asistente por diagnóstico o el catálogo.</td></tr>';
+          steps.push("Sin secuelas cargadas todavía (Incapacidad base = 0.00%).");
+        } else if (state.module === "art549") {
+          const groups = {};
+          sorted.forEach(function (s) {
+            const z = s.zone || "Otros";
+            if (!groups[z]) groups[z] = [];
+            groups[z].push(s);
+          });
+          const segs = Object.keys(groups).map(function (z) {
+            const rawSum = groups[z].reduce(function (a, b) { return a + b.pct; }, 0);
+            const cap = SEGMENT_CAPS_549[z] || 100;
+            return { zone: z, items: groups[z], rawSum: rawSum, cap: cap, finalPct: Math.min(cap, rawSum) };
+          }).sort(function (a, b) { return b.finalPct - a.finalPct; });
+
+          let rem = 100;
+          segs.forEach(function (g, idx) {
+            const effSeg = (g.finalPct * rem) / 100;
+            const scale = g.rawSum > 0 ? effSeg / g.rawSum : 0;
+            g.items.forEach(function (it) { effMap[it.id] = it.pct * scale; });
+            if (g.items.length > 1) {
+              steps.push("Segmento <strong>" + esc(g.zone) + "</strong> (suma aritmética Dto. 549/25): " + g.rawSum.toFixed(2) + "%" + (g.rawSum > g.cap ? " → limitado a tope <strong>" + g.cap + "%</strong>" : "") + (idx > 0 ? " × Cap. Restante " + rem.toFixed(2) + "% = <strong>" + effSeg.toFixed(2) + "%</strong>" : " = <strong>" + effSeg.toFixed(2) + "%</strong>") + ".");
+            } else {
+              steps.push("Secuela en <strong>" + esc(g.zone) + "</strong>: " + g.finalPct.toFixed(2) + "%" + (idx > 0 ? " × Cap. Restante " + rem.toFixed(2) + "% = <strong>" + effSeg.toFixed(2) + "%</strong>" : " (secuela principal sobre 100%)") + ".");
+            }
+            rem -= effSeg;
+            baseSum += effSeg;
+          });
+        } else {
+          let rem = 100;
+          sorted.forEach(function (s, idx) {
+            const eff = (s.pct * rem) / 100;
+            effMap[s.id] = eff;
+            steps.push("Secuela #" + (idx + 1) + " (" + esc(s.zone) + "): " + s.pct.toFixed(2) + "% × Cap. Restante " + rem.toFixed(2) + "% = <strong>" + eff.toFixed(2) + "%</strong>.");
+            rem -= eff;
+            baseSum += eff;
+          });
+        }
+
+        if (sorted.length) {
+          tbody.innerHTML = sorted.map(function (s, idx) {
+            return "<tr><td><strong>" + (idx + 1) + "</strong></td><td><strong>" + esc(s.name) + "</strong><br><small style='color:var(--slate-600);'>" + esc(s.note) + "</small></td><td>" + esc(s.zone) + "</td><td style='font-family:var(--font-mono);font-weight:700;'>" + s.pct.toFixed(2) + "%</td><td style='font-family:var(--font-mono);font-weight:800;color:var(--navy-900);'>" + (effMap[s.id] || 0).toFixed(2) + "%</td><td><button type='button' class='btn btn-red btn-sm' onclick=\"removeSequela('" + s.id + "')\">🗑️</button></td></tr>";
+          }).join("");
+        }
+
+        let pondAdd = 0;
+        let totalFinal = baseSum;
+
+        if (state.module === "art549") {
+          const actPct = parseFloat(document.getElementById("p549_act").value) || 0;
+          const edadSel = document.getElementById("p549_edad").value;
+          const edadPct = edadSel === "auto" ? (edad < 21 ? 5 : edad <= 35 ? 4 : edad <= 45 ? 3 : 2) : (parseFloat(edadSel) || 0);
+          const sumPond = actPct + edadPct;
+          pondAdd = baseSum > 0 ? baseSum * (sumPond / 100) : 0;
+          const sub = baseSum + pondAdd;
+          totalFinal = (sub * capRestantePreex) / 100;
+          document.getElementById("p549-summary").innerHTML = "Actividad: <strong>" + actPct + "%</strong> + Edad (" + edad + "a): <strong>" + edadPct + "%</strong> = <strong>" + sumPond + "%</strong> → Adicional: <strong>+" + pondAdd.toFixed(2) + "%</strong>";
+          if (baseSum > 0) {
+            steps.push("<strong>Corrección por Factores de Ponderación (Dto. 549/25):</strong> (" + actPct + "% + " + edadPct + "% = " + sumPond + "%) aplicado sobre " + baseSum.toFixed(2) + "% → <strong>+" + pondAdd.toFixed(2) + "%</strong> (Subtotal = " + sub.toFixed(2) + "%).");
+            if (preex > 0) steps.push("<strong>Capacidad Total Restante por Preexistencia (" + preex.toFixed(1) + "%):</strong> " + sub.toFixed(2) + "% × " + capRestantePreex.toFixed(1) + "% = <strong>" + totalFinal.toFixed(2) + "%</strong>.");
+          }
+        } else if (state.module === "art659") {
+          const act = parseFloat(document.getElementById("p659_act").value) || 0;
+          const reub = parseFloat(document.getElementById("p659_reub").value) || 0;
+          const ed = parseFloat(document.getElementById("p659_edad").value) || 0;
+          pondAdd = baseSum > 0 ? (baseSum * ((act + reub) / 100)) + ed : 0;
+          totalFinal = ((baseSum + pondAdd) * capRestantePreex) / 100;
+          if (baseSum > 0) steps.push("<strong>Ponderación Dto. 659/96:</strong> (" + act + "% + " + reub + "%) de " + baseSum.toFixed(2) + "% + " + ed + "% edad = <strong>+" + pondAdd.toFixed(2) + "%</strong>.");
+        } else if (state.module === "civil") {
+          const psico = Math.max(0, parseFloat(document.getElementById("civ_psico").value) || 0);
+          const est = Math.max(0, parseFloat(document.getElementById("civ_estetico").value) || 0);
+          let r = 100 - baseSum;
+          const psE = (psico * r) / 100; r -= psE;
+          const esE = (est * r) / 100;
+          pondAdd = psE + esE;
+          totalFinal = ((baseSum + pondAdd) * capRestantePreex) / 100;
+          if (psico > 0 || est > 0) steps.push("<strong>Daño Psíquico y Estético (Balthazard Civil):</strong> Psíquico +" + psE.toFixed(2) + "% + Estético +" + esE.toFixed(2) + "%.");
+        } else if (state.module === "previsional") {
+          const pEd = parseFloat(document.getElementById("prev_edad").value) || 0;
+          const pEdu = parseFloat(document.getElementById("prev_edu").value) || 0;
+          const pComp = parseFloat(document.getElementById("prev_comp").value) || 0;
+          const sub = baseSum > 0 ? baseSum + (baseSum * ((pEd + pEdu) / 100)) : 0;
+          const comp = sub > 0 ? sub * (pComp / 100) : 0;
+          pondAdd = (sub - baseSum) + comp;
+          totalFinal = Math.min(100, sub + comp);
+          if (baseSum > 0) steps.push("<strong>Factores Complementarios Dto. 478/98:</strong> +" + pondAdd.toFixed(2) + "% → Umbral 66%: <strong>" + (totalFinal >= 66 ? "ALCANZA (≥66%)" : "NO ALCANZA (<66%)") + "</strong>.");
+        } else if (state.module === "seguros" || state.module === "discapacidad") {
+          totalFinal = (baseSum * capRestantePreex) / 100;
+        }
+
+        totalFinal = Math.min(100, Math.max(0, totalFinal));
+        state.calc = { base: baseSum, pond: pondAdd, cr: capRestantePreex, total: totalFinal, steps: steps };
+
+        document.getElementById("kpi-base").textContent = baseSum.toFixed(2) + "%";
+        document.getElementById("kpi-pond").textContent = "+" + pondAdd.toFixed(2) + "%";
+        document.getElementById("kpi-cr").textContent = capRestantePreex.toFixed(1) + "%";
+        document.getElementById("kpi-total").textContent = state.module === "penal" ? "PENAL" : totalFinal.toFixed(2) + "%";
+
+        const bk = document.getElementById("calc-breakdown-box");
+        bk.innerHTML = "<h4>📐 Explicación Paso a Paso — Capacidad Total Restante y Factores de Ponderación</h4><ol class='breakdown-steps'>" +
+          steps.map(function (st) { return "<li>" + st + "</li>"; }).join("") +
+          (state.module !== "penal" ? "<li><strong>RESULTADO FINAL DETERMINADO: " + totalFinal.toFixed(2) + "%</strong>" + (state.module === "art549" ? (totalFinal >= 66 ? " (ILP Total ≥66%)" : " (ILP Parcial <66%)") : "") + "</li>" : "") +
+          "</ol>";
+      }
+
+      /* =======================================================================
+         6. SENSORES REALES, GONIÓMETRO DIGITAL Y FOTO-GONIÓMETRO 3 PUNTOS
+         ======================================================================= */
+      function populateGonioSelect() {
+        const sel = document.getElementById("gonio_joint");
+        sel.innerHTML = GONIO_GUIDES.map(function (g, idx) {
+          return '<option value="' + idx + '">' + esc(g.name) + ' (Normal ' + g.normal + '°)</option>';
+        }).join("");
+        updateGonioGuide();
+      }
+
+      window.updateGonioGuide = function () {
+        const idx = parseInt(document.getElementById("gonio_joint").value, 10) || 0;
+        const g = GONIO_GUIDES[idx];
+        if (!g) return;
+        document.getElementById("gonio_axis").value = g.axis;
+        document.getElementById("gonio-guide-box").innerHTML =
+          "<strong>📋 Guía Anatómica — " + esc(g.name) + " (Normal: " + g.normal + "°):</strong><br>" +
+          "1) <strong>Paciente:</strong> " + esc(g.pos) + "<br>" +
+          "2) <strong>Celular/iPad:</strong> " + esc(g.phone) + "<br>" +
+          "3) <strong>Foto (3 puntos):</strong> " + esc(g.photo);
+        updateGonioReadout();
+      };
+
+      window.enableMotionSensors = function () {
+        if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+          DeviceOrientationEvent.requestPermission().then(function (resp) {
+            if (resp === "granted") startOrientationListener();
+            else showToast("Permiso de sensores denegado en iPadOS.", "warn");
+          }).catch(function () { showToast("Activá sensores en Ajustes de Safari/iPad.", "warn"); });
+        } else if ("DeviceOrientationEvent" in window) {
+          startOrientationListener();
+        } else {
+          showToast("Este dispositivo no reporta giroscopio; usá el deslizador o la foto.", "warn");
+        }
+      };
+
+      function startOrientationListener() {
+        if (sensorActive) { showToast("Giroscopio ya activo.", "success"); return; }
+        sensorActive = true;
+        window.addEventListener("deviceorientation", function (e) {
+          const a = typeof e.alpha === "number" ? e.alpha : 0;
+          const b = typeof e.beta === "number" ? e.beta : 0;
+          const g = typeof e.gamma === "number" ? e.gamma : 0;
+          rawSensor = { alpha: a, beta: b, gamma: g };
+          // Filtro paso-bajo para estabilidad en mano
+          smoothSensor.alpha = smoothSensor.alpha * 0.75 + a * 0.25;
+          smoothSensor.beta  = smoothSensor.beta  * 0.75 + b * 0.25;
+          smoothSensor.gamma = smoothSensor.gamma * 0.75 + g * 0.25;
+          updateGonioReadout();
+          updateBubbleLevel();
+        });
+        showToast("Giroscopio, Nivel 2D y Brújula activados.", "success");
+      }
+
+      function getCurrentAxisValue() {
+        const ax = document.getElementById("gonio_axis").value;
+        return smoothSensor[ax] || 0;
+      }
+
+      window.tareGoniometer = function () {
+        tareOffset = getCurrentAxisValue();
+        document.getElementById("gonio_manual_slider").value = "0";
+        document.getElementById("gonio-slider-val").textContent = "0°";
+        updateGonioReadout();
+        showToast("Tara anatómica fijada en 0°.", "success");
+      };
+
+      window.onManualGonioSlide = function (val) {
+        const deg = parseFloat(val) || 0;
+        document.getElementById("gonio-slider-val").textContent = deg.toFixed(0) + "°";
+        liveGonioAngle = deg;
+        renderGonioValues(deg);
+      };
+
+      window.updateGonioReadout = function () {
+        if (!sensorActive) {
+          renderGonioValues(liveGonioAngle);
+          return;
+        }
+        let diff = getCurrentAxisValue() - tareOffset;
+        if (diff > 180) diff -= 360;
+        if (diff < -180) diff += 360;
+        liveGonioAngle = Math.min(180, Math.abs(diff));
+        renderGonioValues(liveGonioAngle);
+      };
+
+      function renderGonioValues(deg) {
+        const idx = parseInt(document.getElementById("gonio_joint").value, 10) || 0;
+        const g = GONIO_GUIDES[idx] || { normal: 150 };
+        const def = Math.max(0, g.normal - deg);
+        document.getElementById("gonio-live-deg").textContent = deg.toFixed(1) + "°";
+        document.getElementById("gonio-normal-info").textContent = "Rango normal: " + g.normal + "° • Déficit medido: " + def.toFixed(1) + "°";
+
+        // Actualizar brazo en cámara superpuesta
+        if (camGonioOn) {
+          const rad = (deg * Math.PI) / 180;
+          const x2 = 200 + 95 * Math.cos(-rad);
+          const y2 = 180 + 95 * Math.sin(-rad);
+          document.getElementById("cam-gonio-arm").setAttribute("x2", x2.toFixed(1));
+          document.getElementById("cam-gonio-arm").setAttribute("y2", y2.toFixed(1));
+          document.getElementById("cam-gonio-txt").textContent = "Ángulo: " + deg.toFixed(1) + "°";
+        }
+      }
+
+      function updateBubbleLevel() {
+        const bx = Math.max(-45, Math.min(45, smoothSensor.gamma));
+        const by = Math.max(-45, Math.min(45, smoothSensor.beta));
+        const dot = document.getElementById("bubble-dot");
+        dot.style.left = (50 + bx) + "%";
+        dot.style.top  = (50 + by) + "%";
+        document.getElementById("level-readout").textContent =
+          "Inclinación X: " + smoothSensor.gamma.toFixed(1) + "° | Y: " + smoothSensor.beta.toFixed(1) + "° | Brújula: " + Math.round(smoothSensor.alpha) + "°";
+      }
+
+      window.captureGonioMeasurement = function () {
+        const idx = parseInt(document.getElementById("gonio_joint").value, 10) || 0;
+        const g = GONIO_GUIDES[idx];
+        const rec = { id: "gn_" + Date.now(), name: g.name, deg: liveGonioAngle.toFixed(1), normal: g.normal, deficit: Math.max(0, g.normal - liveGonioAngle).toFixed(1) };
+        state.gonioRecords.push(rec);
+        const ex = document.getElementById("ex_fisico");
+        ex.value = (ex.value ? ex.value + "\n" : "") + "• Goniometría " + rec.name + ": " + rec.deg + "° (Normal " + rec.normal + "°, déficit " + rec.deficit + "°).";
+        renderGonioList();
+        showToast("Medición registrada y enviada al Examen Físico.", "success");
+      };
+
+      window.estimatePctFromGonio = function () {
+        const idx = parseInt(document.getElementById("gonio_joint").value, 10) || 0;
+        const g = GONIO_GUIDES[idx];
+        const ratio = Math.max(0, Math.min(1, (g.normal - liveGonioAngle) / g.normal));
+        const estPct = Math.round(ratio * g.maxPct * 10) / 10;
+        if (estPct <= 0) { showToast("Sin déficit goniométrico para estimar incapacidad.", "warn"); return; }
+        state.sequelas.push({
+          id: "sq_gn_" + Date.now(),
+          name: "Limitación funcional " + g.name + " (" + liveGonioAngle.toFixed(0) + "° / Normal " + g.normal + "°)",
+          zone: g.zone,
+          note: "Estimación goniométrica directa — Verificar tabla oficial",
+          pct: estPct
+        });
+        recalculateAll();
+        showToast("Estimado +" + estPct + "% enviado a Secuelas.", "success");
+      };
+
+      function renderGonioList() {
+        const box = document.getElementById("gonio-records-list");
+        if (!state.gonioRecords.length) { box.innerHTML = ""; return; }
+        box.innerHTML = state.gonioRecords.map(function (r) {
+          return "<div style='display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:var(--navy-50);border:1px solid var(--slate-200);border-radius:6px;margin-bottom:4px;font-size:0.78rem;'><span><strong>" + esc(r.name) + ":</strong> " + r.deg + "° (Déficit " + r.deficit + "°)</span><button type='button' class='btn btn-red btn-sm' onclick=\"removeGonioRec('" + r.id + "')\">×</button></div>";
+        }).join("");
+      }
+
+      window.removeGonioRec = function (id) {
+        state.gonioRecords = state.gonioRecords.filter(function (r) { return r.id !== id; });
+        renderGonioList();
+      };
+
+      // Dictado por voz y GPS
+      window.startDictation = function (targetId) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { showToast("Tu navegador no soporta dictado por voz offline.", "warn"); return; }
+        const rec = new SR();
+        rec.lang = "es-AR";
+        rec.interimResults = false;
+        rec.onresult = function (ev) {
+          const txt = ev.results[0][0].transcript;
+          const el = document.getElementById(targetId);
+          if (el) el.value = (el.value ? el.value + " " : "") + txt;
+          showToast("Dictado agregado.", "success");
+        };
+        rec.onerror = function () { showToast("No se pudo capturar voz.", "warn"); };
+        rec.start();
+        showToast("🎙️ Escuchando en español (Argentina)...", "success");
+      };
+
+      window.captureGPS = function () {
+        if (!navigator.geolocation) { showToast("GPS no disponible en este navegador.", "warn"); return; }
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          const ts = new Date().toLocaleString("es-AR");
+          state.gps = "Lat " + pos.coords.latitude.toFixed(5) + ", Lon " + pos.coords.longitude.toFixed(5) + " (±" + Math.round(pos.coords.accuracy) + "m) — " + ts;
+          document.getElementById("gps-readout").innerHTML = "<strong>📍 Ubicación Pericial Registrada:</strong> " + esc(state.gps);
+          showToast("GPS y sello horario capturados.", "success");
+        }, function () { showToast("No se pudo obtener GPS (verificá permisos).", "warn"); }, { enableHighAccuracy: true, timeout: 10000 });
+      };
+
+      // Cámara y video
+      window.startCamera = function () {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast("Usá el botón 'Cámara Nativa / Subir Foto' en este navegador.", "warn");
+          return;
+        }
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: true })
+          .then(function (stream) {
+            camStream = stream;
+            document.getElementById("cam-video").srcObject = stream;
+            showToast("Cámara trasera activada.", "success");
+          })
+          .catch(function () {
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(function (s) {
+              camStream = s;
+              document.getElementById("cam-video").srcObject = s;
+              showToast("Cámara activada.", "success");
+            }).catch(function () { showToast("No se pudo acceder a la cámara. Usá 'Cámara Nativa'.", "error"); });
+          });
+      };
+
+      window.stopCamera = function () {
+        if (camStream) {
+          camStream.getTracks().forEach(function (t) { t.stop(); });
+          camStream = null;
+          document.getElementById("cam-video").srcObject = null;
+        }
+      };
+
+      window.toggleCamGonioOverlay = function () {
+        camGonioOn = !camGonioOn;
+        document.getElementById("cam-overlay-svg").classList.toggle("hidden", !camGonioOn);
+        document.getElementById("btn-cam-gonio").textContent = "📐 Superponer Goniómetro: " + (camGonioOn ? "ON" : "OFF");
+        renderGonioValues(liveGonioAngle);
+      };
+
+      window.snapPhotoFromCamera = function () {
+        const video = document.getElementById("cam-video");
+        if (!camStream || !video.videoWidth) { showToast("Encendé la cámara primero o usá 'Cámara Nativa'.", "warn"); return; }
+        const c = document.createElement("canvas");
+        c.width = video.videoWidth;
+        c.height = video.videoHeight;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(video, 0, 0, c.width, c.height);
+
+        // Estampar fecha/hora y goniómetro si está activo
+        const stamp = "Dr. Navarrete MP 4404 • " + new Date().toLocaleString("es-AR") + (camGonioOn ? " • Ángulo: " + liveGonioAngle.toFixed(1) + "°" : "");
+        ctx.fillStyle = "rgba(7,20,38,0.75)";
+        ctx.fillRect(0, c.height - 38, c.width, 38);
+        ctx.fillStyle = "#e0ad1f";
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillText(stamp, 14, c.height - 13);
+
+        state.mediaItems.push({ id: "md_" + Date.now(), type: "image", dataUrl: c.toDataURL("image/jpeg", 0.82), caption: stamp });
+        renderMediaGallery();
+        showToast("Foto capturada con sello pericial.", "success");
+      };
+
+      window.toggleVideoRecord = function () {
+        const btn = document.getElementById("btn-rec-video");
+        if (!camStream) { showToast("Encendé la cámara primero.", "warn"); return; }
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          btn.textContent = "🔴 Grabar Video";
+          return;
+        }
+        try {
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(camStream);
+          mediaRecorder.ondataavailable = function (e) { if (e.data.size > 0) recordedChunks.push(e.data); };
+          mediaRecorder.onstop = function () {
+            const blob = new Blob(recordedChunks, { type: "video/webm" });
+            const url = URL.createObjectURL(blob);
+            state.mediaItems.push({ id: "vd_" + Date.now(), type: "video", dataUrl: url, caption: "Video pericial • " + new Date().toLocaleString("es-AR") });
+            renderMediaGallery();
+            showToast("Video guardado en la galería.", "success");
+          };
+          mediaRecorder.start();
+          btn.textContent = "⏹️ Detener Video";
+          showToast("Grabando video...", "warn");
+        } catch (e) { showToast("Grabación de video no soportada en este navegador.", "error"); }
+      };
+
+      window.onNativePhotoSelected = function (ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          state.mediaItems.push({ id: "md_" + Date.now(), type: "image", dataUrl: e.target.result, caption: "Foto pericial • " + new Date().toLocaleString("es-AR") });
+          renderMediaGallery();
+          showToast("Foto agregada. Tocá '📐 Medir Ángulo' para goniometría sobre foto.", "success");
+        };
+        reader.readAsDataURL(file);
+        ev.target.value = "";
+      };
+
+      function renderMediaGallery() {
+        const gal = document.getElementById("media-gallery");
+        if (!state.mediaItems.length) {
+          gal.innerHTML = '<div style="grid-column:1/-1;color:var(--slate-500);font-size:0.8rem;">Sin fotos o videos capturados aún.</div>';
+          return;
+        }
+        gal.innerHTML = state.mediaItems.map(function (m) {
+          const mediaTag = m.type === "video"
+            ? '<video src="' + m.dataUrl + '" controls></video>'
+            : '<img src="' + m.dataUrl + '" alt="Evidencia pericial">';
+          const gonioBtn = m.type === "image"
+            ? '<button type="button" class="btn btn-gold btn-sm" onclick="openPhotoGoniometer(\'' + m.id + '\')">📐 Medir Ángulo</button>'
+            : '';
+          return '<div class="media-item">' + mediaTag + '<div class="media-item-body"><div style="margin-bottom:6px;font-weight:700;">' + esc(m.caption) + '</div><div style="display:flex;gap:4px;flex-wrap:wrap;">' + gonioBtn + '<button type="button" class="btn btn-red btn-sm" onclick="removeMedia(\'' + m.id + '\')">🗑️</button></div></div></div>';
+        }).join("");
+      }
+
+      window.removeMedia = function (id) {
+        state.mediaItems = state.mediaItems.filter(function (m) { return m.id !== id; });
+        renderMediaGallery();
+      };
+
+      // Foto-Goniómetro de 3 puntos
+      let pgCtx = null, pgImg = null, pgPts = [], pgMediaId = null, pgLastDeg = 0;
+
+      window.openPhotoGoniometer = function (mediaId) {
+        const item = state.mediaItems.find(function (m) { return m.id === mediaId; });
+        if (!item) return;
+        pgMediaId = mediaId;
+        pgPts = [];
+        pgLastDeg = 0;
+
+        openModal(
+          "📐 Medición Goniométrica sobre Foto (3 Puntos)",
+          '<p style="margin:0 0 6px 0;font-size:0.8rem;">Tocá <strong>3 puntos</strong> sobre la foto: <strong>1° Proximal → 2° Eje/Fulcro Articular → 3° Distal</strong>.</p>' +
+          '<canvas id="pg-canvas" class="photo-gonio-canvas"></canvas>' +
+          '<div id="pg-readout" style="font-weight:800;color:var(--navy-900);text-align:center;">Puntos marcados: 0 / 3</div>',
+          '<button type="button" class="btn btn-soft btn-sm" onclick="resetPhotoGonio()">🔄 Reiniciar</button>' +
+          '<button type="button" class="btn btn-green btn-sm" onclick="savePhotoGonioResult()">✅ Estampar en Foto e Informe</button>'
+        );
+
+        const canvas = document.getElementById("pg-canvas");
+        pgCtx = canvas.getContext("2d");
+        pgImg = new Image();
+        pgImg.onload = function () {
+          canvas.width = pgImg.width;
+          canvas.height = pgImg.height;
+          drawPhotoGonio();
+        };
+        pgImg.src = item.dataUrl;
+
+        canvas.addEventListener("pointerdown", function (ev) {
+          if (pgPts.length >= 3) pgPts = [];
+          const rect = canvas.getBoundingClientRect();
+          const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+          const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+          pgPts.push({ x: x, y: y });
+          drawPhotoGonio();
+        });
+      };
+
+      window.resetPhotoGonio = function () { pgPts = []; pgLastDeg = 0; drawPhotoGonio(); };
+
+      function drawPhotoGonio() {
+        const canvas = document.getElementById("pg-canvas");
+        if (!pgCtx || !pgImg) return;
+        pgCtx.clearRect(0, 0, canvas.width, canvas.height);
+        pgCtx.drawImage(pgImg, 0, 0, canvas.width, canvas.height);
+
+        const r = Math.max(8, canvas.width * 0.012);
+        pgCtx.lineWidth = Math.max(3, canvas.width * 0.005);
+
+        if (pgPts.length >= 2) {
+          pgCtx.strokeStyle = "#e0ad1f";
+          pgCtx.beginPath();
+          pgCtx.moveTo(pgPts[0].x, pgPts[0].y);
+          pgCtx.lineTo(pgPts[1].x, pgPts[1].y);
+          if (pgPts.length === 3) pgCtx.lineTo(pgPts[2].x, pgPts[2].y);
+          pgCtx.stroke();
+        }
+
+        pgPts.forEach(function (p, i) {
+          pgCtx.fillStyle = i === 1 ? "#dc2626" : "#22c55e";
+          pgCtx.beginPath();
+          pgCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          pgCtx.fill();
+        });
+
+        const rd = document.getElementById("pg-readout");
+        if (pgPts.length === 3) {
+          const v1 = { x: pgPts[0].x - pgPts[1].x, y: pgPts[0].y - pgPts[1].y };
+          const v2 = { x: pgPts[2].x - pgPts[1].x, y: pgPts[2].y - pgPts[1].y };
+          const dot = v1.x * v2.x + v1.y * v2.y;
+          const m1 = Math.hypot(v1.x, v1.y), m2 = Math.hypot(v2.x, v2.y);
+          const cos = Math.max(-1, Math.min(1, dot / ((m1 * m2) || 1)));
+          pgLastDeg = (Math.acos(cos) * 180) / Math.PI;
+          const lbl = "Ángulo Foto: " + pgLastDeg.toFixed(1) + "°";
+          pgCtx.fillStyle = "rgba(7,20,38,0.82)";
+          pgCtx.fillRect(14, 14, Math.max(210, canvas.width * 0.34), Math.max(40, canvas.height * 0.08));
+          pgCtx.fillStyle = "#e0ad1f";
+          pgCtx.font = "bold " + Math.max(20, Math.round(canvas.width * 0.03)) + "px monospace";
+          pgCtx.fillText(lbl, 24, 14 + Math.max(28, canvas.height * 0.055));
+          rd.textContent = "Ángulo calculado: " + pgLastDeg.toFixed(1) + "° (Complementario: " + (180 - pgLastDeg).toFixed(1) + "°)";
+        } else {
+          rd.textContent = "Puntos marcados: " + pgPts.length + " / 3";
+        }
+      }
+
+      window.savePhotoGonioResult = function () {
+        if (pgPts.length < 3) { showToast("Marcá los 3 puntos sobre la foto primero.", "warn"); return; }
+        const canvas = document.getElementById("pg-canvas");
+        const item = state.mediaItems.find(function (m) { return m.id === pgMediaId; });
+        if (item) {
+          item.dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          item.caption = "Goniometría sobre foto: " + pgLastDeg.toFixed(1) + "° • " + new Date().toLocaleDateString("es-AR");
+        }
+        const ex = document.getElementById("ex_fisico");
+        ex.value = (ex.value ? ex.value + "\n" : "") + "• Goniometría fotogramétrica (3 puntos): " + pgLastDeg.toFixed(1) + "°.";
+        renderMediaGallery();
+        closeModal();
+        showToast("Ángulo estampado en la foto y enviado al informe.", "success");
+      };
+
+      /* =======================================================================
+         7. GENERACIÓN DE INFORMES DIFERENCIADOS, PDF, WORD, EMAIL Y WHATSAPP
+         ======================================================================= */
+      window.rebuildReport = function (notify) {
+        recalculateAll();
+        const p = db.profile;
+        const mod = MODULES[state.module] || MODULES.art549;
+        const tpl = document.getElementById("report_template").value;
+
+        const caratula = document.getElementById("exp_caratula").value.trim() || "A consignar";
+        const fechaSin = document.getElementById("exp_fecha_sin").value || "A consignar";
+        const entidad = document.getElementById("pac_entidad").value.trim() || "A consignar";
+        const nombre = document.getElementById("pac_nombre").value.trim() || "A consignar";
+        const dni = document.getElementById("pac_dni").value.trim() || "A consignar";
+        const edad = document.getElementById("pac_edad").value || "--";
+        const tarea = document.getElementById("pac_tarea").value.trim() || "A consignar";
+        const habil = document.getElementById("pac_habil").value;
+        const relato = document.getElementById("pac_relato").value.trim() || "Sin relato consignado.";
+        const exFis = document.getElementById("ex_fisico").value.trim() || "Sin hallazgos adicionales consignados.";
+        const hoy = new Date().toLocaleDateString("es-AR");
+
+        const titleByTpl = {
+          srt: "INFORME MÉDICO-LEGAL DE VALORACIÓN DE INCAPACIDAD LABORAL — SRT / COMISIÓN MÉDICA N° 23 SALTA",
+          judicial: "INFORME PERICIAL MÉDICO-LEGAL — PODER JUDICIAL DE LA PROVINCIA DE SALTA",
+          seguros: "INFORME MÉDICO DE EVALUACIÓN DE INVALIDEZ — SEGUROS DE VIDA / AP / ACCIDENTES DOMÉSTICOS (LEY 17.418)",
+          previsional: "DICTAMEN MÉDICO-LEGAL PREVISIONAL / DISCAPACIDAD (DTO. 478/98 — OMS CIF)"
+        };
+
+        let h = '<div style="border-bottom:3px solid #0c2340;padding-bottom:10px;margin-bottom:14px;">';
+        h += '<h2>' + esc(titleByTpl[tpl] || titleByTpl.srt) + '</h2>';
+        h += '<div style="font-family:var(--font-sans);font-size:0.81rem;color:#334155;"><strong>' + esc(p.nombre) + '</strong> • ' + esc(p.mat) + ' • ' + esc(p.esp) + '<br>' + esc(p.inst) + ' — ' + esc(p.dom) + ' • Fecha de emisión: ' + esc(hoy) + '</div></div>';
+
+        h += '<div class="rep-sec">I. Identificación del Expediente y Examinado</div>';
+        h += '<table class="rep-table">';
+        h += '<tr><th>Carátula / Expte.</th><td>' + esc(caratula) + '</td><th>Entidad / Fuero</th><td>' + esc(entidad) + '</td></tr>';
+        h += '<tr><th>Examinado</th><td><strong>' + esc(nombre) + '</strong></td><th>DNI / Edad</th><td>' + esc(dni) + ' / ' + esc(edad) + ' años</td></tr>';
+        h += '<tr><th>Tarea / Ocupación</th><td>' + esc(tarea) + '</td><th>Fecha Siniestro</th><td>' + esc(fechaSin) + '</td></tr>';
+        h += '<tr><th>Dominancia</th><td>' + esc(habil) + '</td><th>Baremo Aplicado</th><td><strong>' + esc(mod.title) + '</strong></td></tr>';
+        if (state.gps) h += '<tr><th>Sello GPS / Hora</th><td colspan="3">' + esc(state.gps) + '</td></tr>';
+        h += '</table>';
+
+        h += '<div class="rep-sec">II. Antecedentes del Hecho y Estudios Complementarios</div>';
+        h += '<p>' + esc(relato).replace(/\n/g, "<br>") + '</p>';
+
+        h += '<div class="rep-sec">III. Examen Físico Semiológico y Goniometría</div>';
+        h += '<p>' + esc(exFis).replace(/\n/g, "<br>") + '</p>';
+
+        h += '<div class="rep-sec">IV. Valoración del Daño Corporal, Capacidad Total Restante y Ponderación</div>';
+        if (state.module === "penal") {
+          h += '<p><strong>Encuadre Médico-Legal Orientativo:</strong> ' + esc(document.getElementById("pen_calif").value) + ' • Tiempo estimado de curación / inutilidad laboral: <strong>' + esc(document.getElementById("pen_dias").value) + ' días</strong>.</p>';
+        } else {
+          h += '<table class="rep-table"><thead><tr><th>Secuela Valorada</th><th>Segmento</th><th>% Tabla</th><th>% Efectivo</th></tr></thead><tbody>';
+          if (state.sequelas.length) {
+            state.sequelas.forEach(function (s) {
+              h += '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.zone) + '</td><td>' + s.pct.toFixed(2) + '%</td><td><strong>Incluida</strong></td></tr>';
+            });
+          } else {
+            h += '<tr><td colspan="4">Sin secuelas incapacidad registradas (0.00%).</td></tr>';
+          }
+          h += '<tr style="background:#e7eff8;"><td colspan="3" style="text-align:right;"><strong>INCAPACIDAD TOTAL DETERMINADA (' + esc(mod.short) + '):</strong></td><td style="font-size:1.05rem;"><strong>' + state.calc.total.toFixed(2) + '%</strong></td></tr>';
+          h += '</tbody></table>';
+
+          if (state.calc.steps.length) {
+            h += '<div style="background:#f8fafc;border:1px solid #cbd5e1;padding:8px 11px;border-radius:6px;font-family:var(--font-sans);font-size:0.79rem;margin-bottom:10px;"><strong>Desarrollo Matemático (Capacidad Total Restante y Factores de Ponderación):</strong><ol style="margin:4px 0 0 18px;padding:0;">';
+            state.calc.steps.forEach(function (st) { h += '<li>' + st + '</li>'; });
+            h += '</ol></div>';
+          }
+        }
+
+        // Fotos adjuntas
+        const imgs = state.mediaItems.filter(function (m) { return m.type === "image"; });
+        if (imgs.length) {
+          h += '<div class="rep-sec">V. Registro Fotográfico y Goniometría Documentada</div><div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;">';
+          imgs.forEach(function (im) {
+            h += '<div style="width:47%;border:1px solid #cbd5e1;padding:4px;"><img src="' + im.dataUrl + '" style="width:100%;max-height:190px;object-fit:contain;display:block;"><div style="font-family:var(--font-sans);font-size:0.72rem;text-align:center;margin-top:3px;">' + esc(im.caption) + '</div></div>';
+          });
+          h += '</div>';
+        }
+
+        h += '<div class="rep-sec">VI. Fundamento Legal, Leyendas Obligatorias y Reserva de Derechos</div>';
+        h += '<p style="font-size:0.83rem;">El presente dictamen se emite conforme al baremo oficial aplicable (' + esc(mod.title) + '), jurisprudencia de la CSJN (<em>Ledesma</em>, <em>Seva</em>, <em>Aquino</em>, <em>Ontiveros</em>, <em>Grippo</em>), legislación vigente en la Provincia de Salta (Ley 8086, CPL Ley 5298, CPCC Ley 5233), Ley Nacional 26.529 de Derechos del Paciente y Ley 25.326 de Protección de Datos Personales (secreto médico Art. 156 CP).</p>';
+        if (state.extraClauses.length) {
+          state.extraClauses.forEach(function (cl) {
+            h += '<p style="font-size:0.82rem;background:#f8fafc;border-left:3px solid #0c2340;padding:6px 9px;">' + esc(cl) + '</p>';
+          });
+        }
+
+        h += '<div style="margin-top:36px;display:flex;justify-content:flex-end;"><div style="width:270px;border-top:1.5px solid #000;padding-top:6px;text-align:center;font-family:var(--font-sans);font-size:0.8rem;"><strong>' + esc(p.nombre) + '</strong><br>' + esc(p.mat) + '<br>' + esc(p.esp) + '<br>' + esc(p.dom) + '</div></div>';
+
+        document.getElementById("report-sheet").innerHTML = h;
+        if (notify) showToast("Informe médico-legal actualizado.", "success");
+      };
+
+      window.exportWordReport = function () {
+        const content = document.getElementById("report-sheet").innerHTML;
+        const safeName = (document.getElementById("pac_nombre").value.trim() || "Informe_Pericial").replace(/[^a-zA-Z0-9_-]/g, "_");
+        const doc = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:Georgia,serif;font-size:11pt;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #94a3b8;padding:4pt 6pt;font-family:Arial,sans-serif;font-size:9.5pt;}th{background:#f1f5f9;}</style></head><body>' + content + '</body></html>';
+        downloadBlob(new Blob(["\ufeff", doc], { type: "application/msword;charset=utf-8" }), safeName + ".doc");
+        showToast("Informe Word (.doc) descargado.", "success");
+      };
+
+      window.shareWhatsApp = function () {
+        const txt = document.getElementById("report-sheet").innerText.slice(0, 1800);
+        window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+      };
+
+      window.shareEmail = function () {
+        const subj = "Informe Médico-Legal — " + (document.getElementById("pac_nombre").value.trim() || "Examinado");
+        const body = document.getElementById("report-sheet").innerText.slice(0, 1800);
+        window.location.href = "mailto:?subject=" + encodeURIComponent(subj) + "&body=" + encodeURIComponent(body);
+      };
+
+      window.copyReportText = function () {
+        copyTextSafe(document.getElementById("report-sheet").innerText, "Informe copiado al portapapeles.");
+      };
+
+      /* =======================================================================
+         8. BIBLIOTECA LEGAL Y FALLOS
+         ======================================================================= */
+      window.renderLegalLibrary = function () {
+        const q = (document.getElementById("legal_search").value || "").toLowerCase().trim();
+        const list = LEGAL_SOURCES.filter(function (s) {
+          return !q || (s.tag + " " + s.title + " " + s.text).toLowerCase().includes(q);
+        });
+        document.getElementById("legal-library-list").innerHTML = list.map(function (s, idx) {
+          return '<div class="legal-card"><span class="badge badge-navy" style="margin-bottom:4px;">' + esc(s.tag) + '</span><h4>' + esc(s.title) + '</h4><p>' + esc(s.text) + '</p><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn btn-navy btn-sm" onclick="insertLegalClause(' + idx + ')">➕ Insertar en Informe</button><button type="button" class="btn btn-soft btn-sm" onclick="copyLegalClause(' + idx + ')">📋 Copiar</button></div></div>';
+        }).join("");
+      };
+
+      window.insertLegalClause = function (idx) {
+        const s = LEGAL_SOURCES[idx];
+        if (!s) return;
+        state.extraClauses.push(s.title + ": " + s.text);
+        rebuildReport(false);
+        showToast("Cláusula legal agregada al informe final.", "success");
+      };
+
+      window.copyLegalClause = function (idx) {
+        const s = LEGAL_SOURCES[idx];
+        if (!s) return;
+        copyTextSafe(s.title + "\n" + s.text, "Fundamento legal copiado.");
+      };
+
+      /* =======================================================================
+         9. EXPEDIENTES, BACKUP CELULAR/SD Y SINCRONIZACIÓN GOOGLE APPS SCRIPT
+         ======================================================================= */
+      function serializeForm() {
+        const fields = {};
+        document.querySelectorAll(".sync-f").forEach(function (el) {
+          if (el.id) fields[el.id] = el.value;
+        });
+        return {
+          id: "exp_" + Date.now(),
+          fecha: new Date().toLocaleString("es-AR"),
+          paciente: document.getElementById("pac_nombre").value.trim() || "Sin nombre",
+          dni: document.getElementById("pac_dni").value.trim() || "--",
+          modulo: state.module,
+          total: state.calc.total,
+          fields: fields,
+          sequelas: state.sequelas.slice(),
+          gonioRecords: state.gonioRecords.slice(),
+          extraClauses: state.extraClauses.slice(),
+          gps: state.gps
+        };
+      }
+
+      window.saveCurrentCase = function () {
+        recalculateAll();
+        const rec = serializeForm();
+        db.cases.unshift(rec);
+        saveDB();
+        renderCasesTable();
+        showToast("Expediente guardado: " + rec.paciente, "success");
+      };
+
+      function renderCasesTable() {
+        document.getElementById("cases-count").textContent = String(db.cases.length);
+        const wrap = document.getElementById("cases-table-wrap");
+        if (!db.cases.length) {
+          wrap.innerHTML = '<p style="text-align:center;color:var(--slate-500);padding:20px;">No hay expedientes guardados todavía. Tocá <strong>"💾 Guardar"</strong> en la barra superior.</p>';
+          return;
+        }
+        wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Fecha</th><th>Examinado</th><th>Módulo</th><th>Incapacidad</th><th>Acciones</th></tr></thead><tbody>' +
+          db.cases.map(function (c) {
+            const m = MODULES[c.modulo] ? MODULES[c.modulo].short : c.modulo;
+            return '<tr><td>' + esc(c.fecha) + '</td><td><strong>' + esc(c.paciente) + '</strong><br><small>DNI: ' + esc(c.dni) + '</small></td><td>' + esc(m) + '</td><td style="font-family:var(--font-mono);font-weight:800;">' + Number(c.total || 0).toFixed(2) + '%</td><td><button type="button" class="btn btn-navy btn-sm" onclick="loadCase(\'' + c.id + '\')">📂 Abrir</button> <button type="button" class="btn btn-red btn-sm" onclick="deleteCase(\'' + c.id + '\')">🗑️</button></td></tr>';
+          }).join("") + '</tbody></table></div>';
+      }
+
+      window.loadCase = function (id) {
+        const c = db.cases.find(function (x) { return x.id === id; });
+        if (!c) return;
+        selectModule(c.modulo || "art549");
+        Object.keys(c.fields || {}).forEach(function (k) {
+          const el = document.getElementById(k);
+          if (el) el.value = c.fields[k];
+        });
+        state.sequelas = (c.sequelas || []).slice();
+        state.gonioRecords = (c.gonioRecords || []).slice();
+        state.extraClauses = (c.extraClauses || []).slice();
+        state.gps = c.gps || "";
+        renderGonioList();
+        recalculateAll();
+        rebuildReport(false);
+        switchTab("tab-calc");
+        showToast("Expediente abierto: " + c.paciente, "success");
+      };
+
+      window.deleteCase = function (id) {
+        db.cases = db.cases.filter(function (x) { return x.id !== id; });
+        saveDB();
+        renderCasesTable();
+        showToast("Expediente eliminado.", "warn");
+      };
+
+      window.confirmResetCase = function () {
+        openModal("🧹 Nuevo Expediente", "<p>¿Deseás limpiar el formulario actual para cargar un nuevo paciente?</p>",
+          "<button type='button' class='btn btn-soft btn-sm' onclick='closeModal()'>Cancelar</button><button type='button' class='btn btn-red btn-sm' onclick='resetCaseNow()'>Limpiar</button>");
+      };
+
+      window.resetCaseNow = function () {
+        closeModal();
+        document.querySelectorAll(".sync-f").forEach(function (el) {
+          if (el.tagName === "SELECT") el.selectedIndex = 0;
+          else el.value = el.id === "pac_edad" ? "38" : el.id === "pac_preex" ? "0" : "";
+        });
+        state.sequelas = [];
+        state.gonioRecords = [];
+        state.mediaItems = [];
+        state.extraClauses = [];
+        state.gps = "";
+        renderGonioList();
+        renderMediaGallery();
+        recalculateAll();
+        showToast("Formulario listo para nuevo expediente.", "success");
+      };
+
+      window.exportFullBackupJson = function () {
+        const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json;charset=utf-8" });
+        downloadBlob(blob, "Backup_Baremo_Pericial_" + new Date().toISOString().slice(0, 10) + ".json");
+        showToast("Copia de seguridad descargada (guardala en tu celular o tarjeta SD).", "success");
+      };
+
+      window.importFullBackupJson = function (ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            if (!parsed || !Array.isArray(parsed.cases)) throw new Error("Inválido");
+            db = Object.assign(db, parsed);
+            saveDB();
+            loadProfileToUI();
+            renderCasesTable();
+            renderUsersList();
+            showToast("Copia restaurada correctamente (" + db.cases.length + " expedientes).", "success");
+          } catch (err) { showToast("Archivo de respaldo JSON inválido.", "error"); }
+          ev.target.value = "";
+        };
+        reader.readAsText(file);
+      };
+
+      window.saveGasUrl = function () {
+        db.gasUrl = document.getElementById("gas_url_input").value.trim();
+        saveDB();
+        showToast("URL de Google Apps Script guardada.", "success");
+      };
+
+      window.syncToGoogleCloud = function () {
+        if (!db.gasUrl) { showToast("Configurá primero la URL de Google Apps Script en 🔐 Seguridad.", "warn"); switchTab("tab-seguridad"); return; }
+        fetch(db.gasUrl, { method: "POST", mode: "no-cors", body: JSON.stringify(db) })
+          .then(function () { showToast("☁️ Respaldo enviado a Google Drive (3 dispositivos sincronizados).", "success"); })
+          .catch(function () { showToast("Sin conexión WiFi. Guardado localmente en este dispositivo.", "warn"); });
+      };
+
+      window.pullFromGoogleCloud = function () {
+        if (!db.gasUrl) { showToast("Configurá primero la URL de Google Apps Script en 🔐 Seguridad.", "warn"); return; }
+        fetch(db.gasUrl + "?action=load")
+          .then(function (r) { return r.json(); })
+          .then(function (remote) {
+            if (remote && Array.isArray(remote.cases)) {
+              db = Object.assign(db, remote);
+              saveDB();
+              loadProfileToUI();
+              renderCasesTable();
+              renderUsersList();
+              showToast("☁️ Datos restaurados desde Google Drive (" + db.cases.length + " expedientes).", "success");
+            } else { showToast("No se encontraron datos previos en Google Drive.", "warn"); }
+          })
+          .catch(function () { showToast("No se pudo conectar a Google Drive (verificá WiFi y permisos).", "error"); });
+      };
+
+      window.copyGasCode = function () {
+        copyTextSafe(document.getElementById("gas-code-box").textContent, "Código.gs copiado al portapapeles.");
+      };
+
+      /* =======================================================================
+         10. PERFIL MÉDICO, USUARIOS, CONTRASEÑAS Y UTILIDADES
+         ======================================================================= */
+      function loadProfileToUI() {
+        const p = db.profile;
+        document.getElementById("prof_nombre").value = p.nombre || "";
+        document.getElementById("prof_mat").value = p.mat || "";
+        document.getElementById("prof_esp").value = p.esp || "";
+        document.getElementById("prof_inst").value = p.inst || "";
+        document.getElementById("prof_dom").value = p.dom || "";
+        document.getElementById("prof_contacto").value = p.contacto || "";
+        document.getElementById("gas_url_input").value = db.gasUrl || "";
+        document.getElementById("hdr-doctor").textContent = p.nombre + " • " + p.mat;
+      }
+
+      window.saveDoctorProfile = function () {
+        db.profile = {
+          nombre: document.getElementById("prof_nombre").value.trim(),
+          mat: document.getElementById("prof_mat").value.trim(),
+          esp: document.getElementById("prof_esp").value.trim(),
+          inst: document.getElementById("prof_inst").value.trim(),
+          dom: document.getElementById("prof_dom").value.trim(),
+          contacto: document.getElementById("prof_contacto").value.trim()
+        };
+        saveDB();
+        loadProfileToUI();
+        rebuildReport(false);
+        showToast("Datos del médico firmante actualizados.", "success");
+      };
+
+      function handleChangePass(e) {
+        e.preventDefault();
+        if (!currentUser) return;
+        const oldP = document.getElementById("cp_old").value;
+        const newP = document.getElementById("cp_new").value;
+        const repP = document.getElementById("cp_rep").value;
+        if (sha256Sync(oldP) !== currentUser.hash) { showToast("Contraseña actual incorrecta.", "error"); return; }
+        if (newP.length < 6) { showToast("La nueva contraseña debe tener al menos 6 caracteres.", "warn"); return; }
+        if (newP !== repP) { showToast("Las contraseñas no coinciden.", "error"); return; }
+        currentUser.hash = sha256Sync(newP);
+        saveDB();
+        document.getElementById("change-pass-form").reset();
+        showToast("Contraseña actualizada con cifrado SHA-256.", "success");
+      }
+
+      function handleCreateUser(e) {
+        e.preventDefault();
+        const name = document.getElementById("nu_name").value.trim();
+        const username = document.getElementById("nu_user").value.trim().toLowerCase().replace(/\s+/g, "");
+        const pass = document.getElementById("nu_pass").value;
+        const role = document.getElementById("nu_role").value;
+        if (pass.length < 6) { showToast("La contraseña debe tener al menos 6 caracteres.", "warn"); return; }
+        if (db.users.some(function (u) { return u.username === username; })) { showToast("Ese usuario ya existe.", "error"); return; }
+        db.users.push({ username: username, hash: sha256Sync(pass), name: name, role: role, active: true });
+        saveDB();
+        document.getElementById("create-user-form").reset();
+        renderUsersList();
+        showToast("Usuario creado: " + username, "success");
+      }
+
+      function renderUsersList() {
+        const wrap = document.getElementById("users-list-wrap");
+        wrap.innerHTML = db.users.map(function (u) {
+          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:1px solid var(--slate-200);border-radius:6px;margin-bottom:5px;font-size:0.79rem;"><span><strong>' + esc(u.name) + '</strong> (<code>' + esc(u.username) + '</code> • ' + esc(u.role) + ')</span><button type="button" class="btn btn-sm ' + (u.active ? 'btn-red' : 'btn-green') + '" onclick="toggleUser(\'' + u.username + '\')">' + (u.active ? 'Desactivar' : 'Reactivar') + '</button></div>';
+        }).join("");
+      }
+
+      window.toggleUser = function (username) {
+        if (currentUser && currentUser.username === username) { showToast("No podés desactivar tu propio usuario.", "error"); return; }
+        const u = db.users.find(function (x) { return x.username === username; });
+        if (u) { u.active = !u.active; saveDB(); renderUsersList(); }
+      };
+
+      function openModal(title, bodyHtml, footHtml) {
+        document.getElementById("modal-title").textContent = title;
+        document.getElementById("modal-body").innerHTML = bodyHtml;
+        document.getElementById("modal-foot").innerHTML = footHtml;
+        document.getElementById("custom-modal").classList.remove("hidden");
+      }
+
+      window.closeModal = function () { document.getElementById("custom-modal").classList.add("hidden"); };
+
+      let toastTimer = null;
+      function showToast(msg, type) {
+        const t = document.getElementById("toast");
+        t.textContent = msg;
+        t.className = "toast " + (type || "success");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 3300);
+      }
+
+      function copyTextSafe(text, okMsg) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); showToast(okMsg, "success"); }
+        catch (e) { showToast("No se pudo copiar automáticamente.", "warn"); }
+        document.body.removeChild(ta);
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 150);
+      }
+
+      function esc(str) {
+        return String(str === null || str === undefined ? "" : str)
+          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+    })();
+  </script>
+<a id="__inicio" href="index.html" onclick="try{if(window.NBSound)NBSound.play('entrar')}catch(e){}" style="position:fixed;left:8px;bottom:12px;z-index:99998;background:#0b2a6b;color:#FFE600;border:2px solid #FFE600;border-radius:26px;padding:10px 14px;font:800 14px Arial,sans-serif;text-decoration:none;box-shadow:0 3px 10px rgba(0,0,0,.4)">🏠 Inicio</a>
+<style>@media print{#__inicio{display:none!important}}</style>
+</body>
+</html>
