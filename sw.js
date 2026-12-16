@@ -1,13 +1,13 @@
-const V='hcl-v24',SHELL=['./','index.html','optima-salud.html','ser-salud-empresas.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','optima.webmanifest','optima-icon-180.png','optima-icon-192.png','optima-icon-512.png','logo.png','firma.png','pericias.html'],
-XL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(V);
-  await Promise.all(SHELL.map(u=>c.add(u).catch(()=>{})));try{await c.add(XL)}catch(_){}await self.skipWaiting()})())});
-self.addEventListener('activate',e=>{e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==V)await caches.delete(k);await self.clients.claim()})())});
-self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);
-  if(u.href===XL){e.respondWith(caches.match(XL).then(m=>m||fetch(r).then(x=>{const c=x.clone();caches.open(V).then(ca=>ca.put(XL,c));return x})));return}
-  if(u.origin!==location.origin)return;
-  e.respondWith((async()=>{const c=await caches.open(V);
-    const net=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x});
-    const to=new Promise((_,rej)=>setTimeout(rej,3500));
-    try{return await Promise.race([net,to])}
-    catch(_){const m=(await c.match(r,{ignoreSearch:true}))||(r.mode==='navigate'?await c.match('index.html'):null);return m||net}})())});
+/* Service worker: la app abre SIN internet. Subí número de versión al actualizar los HTML. */
+const V = 'salud-v10';
+const ARCHIVOS = ['./', 'index.html', 'ausentismo.html', 'optima-salud.html', 'ser-salud-empresas.html', 'pericias.html', 'manual-urgencias.html','baremo-pericial.html','vademecum-urgencias.html','navarrete-v11.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => Promise.all(ARCHIVOS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== location.origin) return;   // Supabase y demás: directo a la red
+  e.respondWith(
+    fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; })
+      .catch(() => caches.match(r, { ignoreSearch: true }).then(m => m || caches.match('index.html')))
+  );
+});

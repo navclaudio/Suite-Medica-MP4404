@@ -1,0 +1,113 @@
+CÓMO GENERAR EL APK CON GITHUB
+==============================
+
+1. Creá un repositorio nuevo en github.com (puede ser privado).
+2. Subí TODO el contenido de esta carpeta respetando la estructura:
+     .github/workflows/build-apk.yml
+     native/MainActivity.java
+     native/NativeBridgePlugin.java
+     native/puente-apk.js            (copia de referencia; ya está dentro de cada HTML)
+     www/index.html
+     www/optima-salud.html
+     www/ser-salud-empresas.html
+     www/pericias.html
+     www/manifest.webmanifest
+     package.json
+     capacitor.config.json
+     .gitignore
+   (Íconos, logo.png, firma.png, sw.js u otros archivos de la app van dentro de "www".)
+3. Al subir a la rama "main" arranca solo. También: pestaña "Actions" >
+   "Generar APK" > "Run workflow".
+4. A los 5-8 minutos, entrá a la ejecución con tilde verde y en "Artifacts"
+   descargá "salud-ocupacional-apk" (zip con app-debug.apk).
+5. Instalalo en el celular (permitir "orígenes desconocidos").
+   Al abrirlo pide permisos de UBICACIÓN y CÁMARA: aceptá los dos.
+
+QUÉ CORRIGE EL PUENTE NATIVO (en los 4 HTML)
+- Imprimir / PDF: abre el diálogo de impresión de Android. Para PDF elegí
+  "Guardar como PDF" como impresora.
+- Excel, Word, CSV, PDF y respaldos: se guardan en Descargas/SaludOcupacional
+  y se ofrecen para abrir.
+- GPS: pide el permiso, usa el GPS del teléfono y, si la ubicación está
+  apagada, ofrece abrir la configuración.
+- Giroscopio / inclinómetro: si el navegador interno no entrega datos,
+  los toma del sensor del teléfono.
+- WhatsApp, email y enlaces: se abren en la app correspondiente.
+
+ÓPTIMA SALUD
+www/optima-salud.html es la versión "Offline + Nube Legal SHA-256" (la última
+que enviaste), con agenda mensual programable, presente automático al fichar
+y facturación detallada por hora o por visita en la pestaña Cierre.
+La versión anterior (con Supabase directo) quedó en la carpeta
+"version-anterior" por si la necesitás; no hace falta subirla.
+
+IMPORTANTE
+- Si tu APK anterior usaba otro "appId", este se instala como app NUEVA:
+  hacé un respaldo en la app vieja ANTES y restauralo en la nueva (o traé
+  todo desde Google Drive). Para reemplazar la vieja, poné su appId en
+  capacitor.config.json.
+
+
+NUBE LEGAL (Óptima Salud) - NUEVO
+- Ejecutar UNA vez supabase-optima-registros.sql en Supabase > SQL Editor.
+- Cada profesional entra con SU email y SU clave. Todo se autoguarda en el
+  celular y se sube solo; el director lo ve en vivo en la pestaña Nubes.
+- Ver el tutorial paso a paso (TUTORIAL.md).
+
+PDF / IMPRESIÓN (corregido)
+- Al tocar Imprimir / Guardar PDF / Exportar PDF, la app arma el PDF ella
+  misma (páginas A4) y lo guarda en Descargas/SaludOcupacional; después lo
+  abre para ver, imprimir o compartir. Ya no depende del diálogo de impresión
+  de Android. Si fallara, abre ese diálogo como respaldo.
+
+VERSION WEB (iPad / navegador): ver DEPLOY-WEB.md (Netlify o Cloudflare Pages, gratis).
+
+Navarrete v10 (www/navarrete-v10.html): agregado al mismo APK, con impresion/PDF, GPS, permisos y PWA. Boton "Navarrete v10" en index.
+
+
+NAVARRETE v11 (www/navarrete-v11.html): tu v10 completa + usuario/clave por profesional, nube inalterable (mismo SQL de Supabase), autoguardado sin señal, panel en vivo del director, fichaje con presente automatico, agenda mensual, liquidacion por hora/visita, firma, HCUD imprimible con sello. El primer usuario Director se promueve con la linea comentada al final del SQL.
+
+
+CAMBIOS 07/12: se reemplazo navarrete-v10 por manual-urgencias.html, baremo-pericial.html y vademecum-urgencias.html (offline, con puente APK). Boton 'Inicio' en todas las pantallas. v11: ausencia laboral con selector de paciente propio. El baremo mantiene su login propio (usuario admin).
+
+
+SALUD OCUPACIONAL - pestana 'Servicio' (07/12): informes medico-legales desde la HC (6 tipos), empresas y multiempleo, estadistica con formulas editables, fichas de puesto (generador por reglas, sin conexion), procedimientos ISO 45001 + fuentes, presentacion mensual. Exporta PDF, Word (.doc) y Excel (.xls) que abren Word/Excel/LibreOffice/Google. Todo se guarda cifrado con las historias. Pericias recibe los datos del paciente con el boton 'Pasar a Pericias'. Ver NOTAS-investigacion-legal.md (normas a verificar).
+
+
+CAMBIOS 08/12 (Salud Ocupacional):
+- IMPRESION: toda impresion (Servicio, anexo, historias) abre primero una VISTA PREVIA con botones Imprimir/PDF, Word, HTML y Compartir. Si uno falla, usa otro.
+- Boton de IA al final de cada historia: ahora hace un analisis local sin conexion (completitud, consentimiento, CIE-10, ILT, estudios sugeridos, normas). Opcional: "IA en linea" con tu clave propia de Anthropic (boton Clave de IA).
+- Servicio > Dano corporal: guia de 12 pasos, encuadre por fuero (SRT, laboral judicial, civil, previsional, discapacidad), goniometria con sensor del celular o foto (editable), secuelas con capacidad restante, factores, informe judicial editable con firma, Word/PDF, guardado cifrado por DNI.
+- SUPABASE: Salud Ocupacional NO usa Supabase (guarda cifrado en el equipo + Drive opcional). Pericias SI usa Supabase: ejecutar supabase-pericias.sql (despues de supabase-optima-registros.sql). Pericias exige login de director.
+
+AUSENTISMO (08/12): www/ausentismo.html (boton "Ausentismo" en Inicio). Revisado: impresion/PDF/Word por el puente del APK, boton Inicio, funciona offline (sw salud-v5). Cambios: signos vitales vacios ya NO se completan con valores inventados (quedan "s/d"); fecha local (antes pasaba al dia siguiente despues de las 21 h); mes de facturacion = mes actual; se quitaron la clave precargada en el login y la paciente real embebida en el codigo; avatares sin internet.
+PENDIENTE DE SEGURIDAD: ver mensaje al usuario (claves en el codigo, Supabase con clave publica).
+
+ENTREGA A (09/12) · Salud Ocupacional > Servicio: nuevas pestanas
+- 📐 Baremos: tutorial en vivo paso a paso (capacidad restante, preexistencia, factores, tope 65,99), calculadoras Vuoto/Mendez/Acciarri/LRT (validadas con el ejemplo publicado), estudios minimos Res. SRT 7/2026, enlaces oficiales.
+- ⚖️ Casos y fallos: 5 casos modelo FICTICIOS (SRT, laboral, civil, previsional, comercial) con "que copiar" y "errores a evitar"; guardar casos propios; revisor automatico de informes; modelos de informe por fuero (imprimir/Word); accesos a buscadores de jurisprudencia. No se copian fallos ni se inventan citas.
+- Fuero Comercial agregado a Dano corporal.
+Pendiente: Entrega B (Salud Empresas: normas, estadistica con graficos, procedimientos) y C (agenda, alarmas .ics).
+
+=== AUSENTISMO · NOVEDADES (diciembre 2026) ===
+- Impresión/PDF rediseñado (membrete moderno, tipografía y secciones limpias).
+- Historia clínica: selector de "Tipo de acto médico" (ausentismo, pericia, control, asistencia, exámenes Res. SRT 37/2010, aptitudes) y médico que firma.
+- Equipo > Profesionales y firmas: cada médico/especialista con matrícula y firma de puño y letra digitalizada.
+- Biblioteca de plantillas, protocolos y puestos de trabajo editables: al guardar quedan en la HC y se imprimen con ella.
+- Consentimiento informado con firma del paciente en pantalla o en papel + foto. Textos de IA: quedan como BORRADOR hasta que el médico los aprueba.
+- Sello SHA-256 por documento. Opcional: ejecutar supabase-sellos.sql en Supabase para un registro externo de solo inserción con fecha del servidor.
+
+=== IMPRESORA VIRTUAL (nueva pestaña 🖨️ Impresión) ===
+- PDF vectorial propio: texto real, ~26 KB y menos de 1 s (el motor anterior de imagen pesaba más de 1 MB). Si falla, usa solo el motor anterior.
+- Pestaña Impresión: elegir paciente y qué imprimir (HC completa, una evolución, un documento), Guardar PDF, Imprimir con el servicio de impresión (Android o navegador), Vista previa, Compartir, Email.
+- Estilo: 4 tipografías (Moderna Arial, Clásica Times New Roman, Elegante Georgia+Arial, Técnica Courier New), 4 colores y papel blanco/crema. Vale para todos los documentos.
+- Bandeja con los últimos 40 PDF para volver a bajar o compartir.
+
+=== WORD REAL (.docx) ===
+Los botones «Word» ahora generan un .docx verdadero (antes un .doc de texto web que se abría como código). Se abre en Word, Google Docs, WPS y en el celular, con encabezado, tablas, firmas y colores.
+
+=== HISTORIA CLÍNICA: nacimiento, estado civil y signos vitales ===
+- Fecha de nacimiento con máscara dd/mm/aaaa (la barra se pone sola), calendario opcional y edad automática; valida fechas imposibles.
+- Estado civil: soltero/a, casado/a, unión convivencial, divorciado/a, viudo/a. Sexo: se agregó X (no binario).
+- Signos vitales: PAS y PAD separadas en mmHg, PAM automática = (PAS + 2 x PAD) / 3, IMC automático; unidades en negrita cursiva; leyenda de valores normales en cada casillero; resultado con colores (verde normal / amarillo atención / rojo anormal) y aviso resumido que no interrumpe la carga. Todo queda escrito en la evolución con las alertas.
+- Referencias orientativas de adultos (ESC/ESH 2018, OMS, ADA); no reemplazan el criterio médico.

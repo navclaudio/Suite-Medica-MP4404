@@ -1,0 +1,8 @@
+{
+  "appId": "ar.com.medicolaboralsalta.app",
+  "appName": "Dr Navarrete Claudio Salud Ocupacional",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
